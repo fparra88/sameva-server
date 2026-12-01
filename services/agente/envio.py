@@ -295,9 +295,9 @@ async def _enviar_texto(
         if respuesta.status_code >= 400 or _rechazo_en_cuerpo(respuesta):
             codigo, diagnostico = _diagnosticar(respuesta.text)
             log.warning(
-                "Envío fallido tenant=%s canal=%s parte=%s/%s code=%s :: %s",
+                "Envío fallido tenant=%s canal=%s parte=%s/%s code=%s :: %s :: cuerpo=%s",
                 destino.tenant_id, destino.canal, numero, len(fragmentos),
-                codigo, diagnostico,
+                codigo, diagnostico, respuesta.text[:500],
             )
             await _registrar_error(destino, codigo, diagnostico)
 
