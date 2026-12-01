@@ -56,18 +56,24 @@ async def _get(client: httpx.AsyncClient, path: str, params: dict) -> dict:
 # OAuth
 # ============================================================
 async def intercambiar_code(code: str, redirect_uri: str) -> dict:
-    """code (del popup) → user access token de corta duración."""
+    """
+    code → user access token de corta duración.
+
+    Un code del SDK de JS (login por popup) no está atado a ningún
+    redirect_uri nuestro -- Facebook distingue "parámetro ausente" de
+    "parámetro presente pero vacío", y mandarlo vacío ("redirect_uri=")
+    igual lo rechaza con 400. Por eso, si viene vacío, se omite el
+    parámetro por completo en vez de mandarlo vacío.
+    """
+    params: dict[str, Any] = {
+        "client_id": settings.META_APP_ID,
+        "client_secret": settings.META_APP_SECRET,
+        "code": code,
+    }
+    if redirect_uri:
+        params["redirect_uri"] = redirect_uri
     async with httpx.AsyncClient(timeout=20) as client:
-        return await _get(
-            client,
-            "/oauth/access_token",
-            {
-                "client_id": settings.META_APP_ID,
-                "client_secret": settings.META_APP_SECRET,
-                "redirect_uri": redirect_uri,
-                "code": code,
-            },
-        )
+        return await _get(client, "/oauth/access_token", params)
 
 
 async def token_larga_duracion(short_token: str) -> dict:
