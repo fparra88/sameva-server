@@ -108,12 +108,20 @@ async def conectar_meta(
     tenant_id: UUID = Depends(tenant_actual),
     _: UsuarioActual = Depends(gerencia_actual),
 ):
-    redirect_uri = datos.redirect_uri or settings.META_REDIRECT_URI
-    if not redirect_uri:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Falta redirect_uri (ni en la petición ni en META_REDIRECT_URI)",
-        )
+    # "" explícito (no None) significa "el code vino del SDK de JS": ese code
+    # queda atado al redirect_uri que Facebook controla internamente en el
+    # popup, no al nuestro, así que intercambiarlo con cualquier redirect_uri
+    # propio -- incluso el correcto -- lo rechaza. Documentado por Meta: para
+    # un code del SDK de JS, el intercambio debe mandar redirect_uri vacío.
+    if datos.redirect_uri is not None:
+        redirect_uri = datos.redirect_uri
+    else:
+        redirect_uri = settings.META_REDIRECT_URI
+        if not redirect_uri:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Falta redirect_uri (ni en la petición ni en META_REDIRECT_URI)",
+            )
 
     try:
         corto = await meta.intercambiar_code(datos.code, redirect_uri)
