@@ -7,6 +7,7 @@ tengan un rol en la app. El código no cambia cuando se apruebe;
 simplemente empezarán a llegar más páginas.
 """
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -14,6 +15,8 @@ import httpx
 from fastapi import HTTPException, status
 
 from config import settings
+
+log = logging.getLogger("operativai.meta")
 
 
 class MetaError(Exception):
@@ -38,6 +41,7 @@ def _revisar_error(data: dict[str, Any]) -> None:
         return
     err = data["error"]
     code = err.get("code")
+    log.warning("Graph API error: %s", err)
     raise MetaError(
         code=code,
         subcode=err.get("error_subcode"),
