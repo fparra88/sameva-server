@@ -493,6 +493,12 @@ async def activar_whatsapp_meta(
             Autor.gerencia(usuario.id, usuario.email),
             bsp_provider="meta",
         )
+        if datos.connection_mode == "coexistence":
+            await numeros.marcar_modo_conexion(conn, tenant_id, datos.phone_number_id, "coexistence")
+            fila = await conn.fetchrow(
+                "SELECT * FROM agentes_canal WHERE tenant_id = $1 AND phone_number_id = $2",
+                tenant_id, datos.phone_number_id,
+            )
         herramientas = await herramientas_plan.herramientas_de_numero(conn, tenant_id, fila["id"])
     # La WABA la entrega el Embedded Signup: así sus plantillas se agrupan por cuenta (sql/81).
     await plantillas_cuentas.guardar_waba(tenant_id, datos.phone_number_id, datos.waba_id)

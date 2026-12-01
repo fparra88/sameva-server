@@ -373,6 +373,9 @@ class ConectarWhatsAppMetaIn(BaseModel):
     """waba_id/phone_number_id que entrega el evento WA_EMBEDDED_SIGNUP del SDK de JS."""
     waba_id: str = Field(min_length=1, max_length=100)
     phone_number_id: str = Field(min_length=1, max_length=100)
+    # Determina qué featureType mandó el frontend a FB.login: "coexistence" solo
+    # funciona si el número ya estaba activo en la app de WhatsApp Business.
+    connection_mode: Literal["standard", "coexistence"] = "standard"
 
 
 ModoConexionWhatsApp = Literal["standard", "coexistence"]
