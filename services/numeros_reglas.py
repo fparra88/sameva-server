@@ -35,7 +35,7 @@ FAMILIAS_HERRAMIENTAS: tuple[str, ...] = (
 # el catálogo "completo" de una prueba sin plan, así que nacen apagadas (gerencia las
 # enciende por plan). Ver sql/75. `multimedia` (sql/77) no es una herramienta sino
 # una capacidad del agente: analizar imágenes, documentos y notas de voz.
-FAMILIAS_OPCIONALES: tuple[str, ...] = ("db_externa", "multimedia", "archivos")
+FAMILIAS_OPCIONALES: tuple[str, ...] = ("db_externa", "multimedia", "archivos", "cotizaciones")
 FAMILIAS_CATALOGO: tuple[str, ...] = FAMILIAS_HERRAMIENTAS + FAMILIAS_OPCIONALES
 
 # RF-2 paso 1: cinco altas ajenas rechazadas en una ventana deslizante de 24 h.

@@ -2,8 +2,13 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+# Pango y fuentes: WeasyPrint las usa para las cotizaciones en PDF
+# (services/cotizaciones.py). Las fuentes son la lista cerrada que puede
+# elegir el negocio: Liberation (sans/serif) y DejaVu (moderna).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential libpq-dev \
+    libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
+    fonts-liberation fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

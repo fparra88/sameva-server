@@ -230,6 +230,7 @@ def bloques_system(
     cacheable: bool,
     eventos: list[dict[str, Any]] | None = None,
     archivos: str = "",
+    cotizaciones: bool = False,
 ) -> list[dict[str, Any]]:
     """
     Los dos bloques de system, en orden de volatilidad.
@@ -265,6 +266,11 @@ def bloques_system(
             "respuesta dice que no se pudo enviar, no afirmes que lo enviaste.\n\n"
             f"{archivos}"
         )
+
+    if cotizaciones:
+        from services.cotizaciones import TEXTO_PROMPT as TEXTO_COTIZACIONES  # noqa: PLC0415
+
+        partes.append(TEXTO_COTIZACIONES)
 
     reglas_citas = _reglas_de_citas(claves_herramientas)
     if reglas_citas:

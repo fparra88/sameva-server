@@ -1758,6 +1758,37 @@ el catálogo de una prueba sin plan). Sin la familia todo sigue como antes: el m
 Tests: `tests/test_agente_multimedia.py`, `tests/test_agente_medios.py`, `tests/test_adjuntos_entrantes.py` y la sección 9
 de `tests/test_agente_loop.py`.
 
+### Cotizaciones en PDF con la imagen del negocio (`sql/82_cotizaciones.sql`)
+
+Cada negocio configura su plantilla (logo, colores, fuente, datos fiscales,
+condiciones, IVA, moneda, prefijo de folio) y las cotizaciones salen en PDF
+con esa imagen. El negocio edita **valores**, nunca HTML: la plantilla vive
+en `templates/cotizacion/` y se rellena con Jinja2 en sandbox y autoescape.
+WeasyPrint convierte a PDF sin red (`url_fetcher` que solo acepta `data:`).
+
+```
+GET    /api/cotizaciones/plantilla               ver (owner, member)
+PUT    /api/cotizaciones/plantilla               guardar (owner)
+PUT    /api/cotizaciones/plantilla/logo          PNG/JPG hasta 1 MB y 1200 px (owner)
+GET    /api/cotizaciones/plantilla/logo          el logo, con token
+DELETE /api/cotizaciones/plantilla/logo          quitar logo (owner)
+POST   /api/cotizaciones/plantilla/vista-previa  PDF de ejemplo; con cuerpo, sin guardar (owner)
+GET    /api/cotizaciones?conversacion_id=        listado (el vendedor solo ve las suyas)
+GET    /api/cotizaciones/{id}/pdf                el PDF tal como se envió
+POST   /api/conversaciones/{id}/cotizacion       emitir y enviar por WhatsApp
+```
+
+- Los totales los calcula el servidor con `Decimal` (`iva_modo`: `agregar`,
+  `incluido`, `sin_iva`). El folio sale de un contador atómico por negocio.
+- El PDF se guarda en la fila: si la plantilla cambia, lo enviado no cambia.
+- Si el cliente está en el embudo, pasa a `cotizado` con el total como monto.
+- El agente puede cotizar con la tool `generar_cotizacion` si el plan incluye
+  la familia opcional `cotizaciones` (nace apagada, igual que `archivos`).
+  Cobra 1 crédito y solo funciona en WhatsApp dentro de la ventana de 24 h.
+- El `Dockerfile` instala Pango y las fuentes (Liberation y DejaVu) que
+  WeasyPrint necesita. En una EC2 sin Docker:
+  `sudo apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-liberation fonts-dejavu-core`.
+
 ### Varios números de WhatsApp por negocio (spec 005a, `sql/56` a `sql/59`)
 
 Estado: documentado en la tarea T0, antes del código. Hasta que se apliquen las

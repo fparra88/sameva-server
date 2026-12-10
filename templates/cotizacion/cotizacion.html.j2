@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+{#-
+  Plantilla de cotización. La rellena services/cotizaciones.py con un entorno
+  Jinja2 en sandbox y autoescape: todo lo que escribe el negocio o el cliente
+  llega escapado. El negocio NO edita este archivo, solo los valores.
+
+  Colores y fuente ya vienen validados (regex y lista cerrada). El logo llega
+  como data: URI; WeasyPrint no puede descargar nada más (url_fetcher que
+  solo acepta data:).
+-#}
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Cotización {{ cot.folio }}</title>
+<style>
+  @page {
+    size: letter;
+    margin: 16mm 16mm 20mm 16mm;
+    @bottom-center {
+      content: "{{ cot.folio }} · Página " counter(page) " de " counter(pages);
+      font-family: {{ marca.fuente_css }};
+      font-size: 8pt;
+      color: #6b7280;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: {{ marca.fuente_css }};
+    font-size: 9.5pt;
+    color: #1f2937;
+    margin: 0;
+  }
+  .encabezado {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12mm;
+    padding-bottom: 6mm;
+    border-bottom: 2.5pt solid {{ marca.color_primario }};
+  }
+  .moderno .encabezado {
+    background: {{ marca.color_primario }};
+    color: #ffffff;
+    border-bottom: 0;
+    padding: 6mm;
+    border-radius: 3mm;
+  }
+  .logo img { max-height: 22mm; max-width: 60mm; }
+  .moderno .logo { background: #ffffff; padding: 2mm; border-radius: 2mm; }
+  .negocio-nombre { font-size: 14pt; font-weight: bold; color: {{ marca.color_primario }}; }
+  .moderno .negocio-nombre { color: #ffffff; }
+  .negocio-datos { font-size: 8.5pt; line-height: 1.45; margin-top: 1.5mm; }
+  .titulo { text-align: right; }
+  .titulo h1 {
+    margin: 0;
+    font-size: 20pt;
+    letter-spacing: 1pt;
+    color: {{ marca.color_secundario }};
+  }
+  .moderno .titulo h1 { color: #ffffff; }
+  .titulo .folio { font-size: 11pt; font-weight: bold; margin-top: 1mm; }
+  .titulo .fechas { font-size: 8.5pt; margin-top: 1.5mm; line-height: 1.45; }
+
+  .bloques { display: flex; gap: 8mm; margin: 6mm 0 5mm 0; }
+  .bloque { flex: 1; }
+  .bloque h2 {
+    font-size: 8pt;
+    text-transform: uppercase;
+    letter-spacing: 0.8pt;
+    color: {{ marca.color_secundario }};
+    margin: 0 0 1.5mm 0;
+  }
+  .bloque p { margin: 0; line-height: 1.45; }
+
+  table.partidas { width: 100%; border-collapse: collapse; }
+  table.partidas thead th {
+    background: {{ marca.color_primario }};
+    color: #ffffff;
+    font-size: 8.5pt;
+    text-align: left;
+    padding: 2.2mm 2.5mm;
+  }
+  table.partidas td {
+    padding: 2.2mm 2.5mm;
+    border-bottom: 0.5pt solid #e5e7eb;
+    vertical-align: top;
+  }
+  table.partidas tbody tr:nth-child(even) td { background: #f9fafb; }
+  table.partidas tr { page-break-inside: avoid; }
+  .num { text-align: right !important; white-space: nowrap; }
+  .col-n { width: 8mm; color: #6b7280; }
+
+  .totales { margin-left: auto; width: 75mm; margin-top: 4mm; border-collapse: collapse; }
+  .totales td { padding: 1.5mm 2.5mm; }
+  .totales tr.total td {
+    font-size: 11.5pt;
+    font-weight: bold;
+    color: #ffffff;
+    background: {{ marca.color_secundario }};
+  }
+
+  .notas, .condiciones { margin-top: 7mm; page-break-inside: avoid; }
+  .notas h2, .condiciones h2 {
+    font-size: 8pt;
+    text-transform: uppercase;
+    letter-spacing: 0.8pt;
+    color: {{ marca.color_secundario }};
+    margin: 0 0 1.5mm 0;
+  }
+  .condiciones p, .notas p { margin: 0; white-space: pre-line; line-height: 1.5; font-size: 8.5pt; }
+  .pie {
+    margin-top: 8mm;
+    padding-top: 3mm;
+    border-top: 0.5pt solid #d1d5db;
+    text-align: center;
+    font-size: 8pt;
+    color: #6b7280;
+    white-space: pre-line;
+  }
+  .ejemplo {
+    position: fixed;
+    top: 110mm;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 60pt;
+    font-weight: bold;
+    color: rgba(0, 0, 0, 0.06);
+    transform: rotate(-30deg);
+  }
+</style>
+</head>
+<body class="{{ marca.diseno }}">
+{% if ejemplo %}<div class="ejemplo">VISTA PREVIA</div>{% endif %}
+
+<div class="encabezado">
+  <div>
+    {% if marca.logo_data_uri %}<div class="logo"><img src="{{ marca.logo_data_uri }}" alt=""></div>{% endif %}
+    <div class="negocio-nombre">{{ marca.razon_social or marca.nombre_negocio }}</div>
+    <div class="negocio-datos">
+      {% if marca.rfc %}RFC: {{ marca.rfc }}<br>{% endif %}
+      {% if marca.direccion %}{{ marca.direccion }}<br>{% endif %}
+      {% if marca.telefono %}Tel. {{ marca.telefono }}{% if marca.correo %} · {% endif %}{% endif %}
+      {% if marca.correo %}{{ marca.correo }}{% endif %}
+      {% if marca.sitio_web %}<br>{{ marca.sitio_web }}{% endif %}
+    </div>
+  </div>
+  <div class="titulo">
+    <h1>COTIZACIÓN</h1>
+    <div class="folio">{{ cot.folio }}</div>
+    <div class="fechas">
+      Fecha: {{ cot.fecha }}<br>
+      Válida hasta: {{ cot.vigencia_hasta }}
+    </div>
+  </div>
+</div>
+
+<div class="bloques">
+  <div class="bloque">
+    <h2>Cliente</h2>
+    <p>{{ cot.cliente_nombre or "Cliente" }}{% if cot.cliente_contacto %}<br>{{ cot.cliente_contacto }}{% endif %}</p>
+  </div>
+  <div class="bloque">
+    <h2>Atendió</h2>
+    <p>{{ cot.emisor }}</p>
+  </div>
+  <div class="bloque">
+    <h2>Moneda</h2>
+    <p>{{ cot.moneda }}{% if cot.iva_modo == "incluido" %} (precios con IVA){% elif cot.iva_modo == "agregar" %} (precios sin IVA){% endif %}</p>
+  </div>
+</div>
+
+<table class="partidas">
+  <thead>
+    <tr>
+      <th class="col-n">#</th>
+      <th>Descripción</th>
+      <th class="num">Cantidad</th>
+      <th class="num">Precio unitario</th>
+      <th class="num">Importe</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for p in partidas %}
+    <tr>
+      <td class="col-n">{{ loop.index }}</td>
+      <td>{{ p.descripcion }}</td>
+      <td class="num">{{ p.cantidad }}</td>
+      <td class="num">{{ p.precio_unitario }}</td>
+      <td class="num">{{ p.importe }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<table class="totales">
+  {% if cot.iva_modo != "sin_iva" %}
+  <tr><td>Subtotal</td><td class="num">{{ totales.subtotal }}</td></tr>
+  <tr><td>IVA ({{ totales.tasa }}%)</td><td class="num">{{ totales.iva }}</td></tr>
+  {% endif %}
+  <tr class="total"><td>Total {{ cot.moneda }}</td><td class="num">{{ totales.total }}</td></tr>
+</table>
+
+{% if cot.notas %}
+<div class="notas">
+  <h2>Notas</h2>
+  <p>{{ cot.notas }}</p>
+</div>
+{% endif %}
+
+{% if marca.condiciones %}
+<div class="condiciones">
+  <h2>Condiciones</h2>
+  <p>{{ marca.condiciones }}</p>
+</div>
+{% endif %}
+
+{% if marca.pie %}<div class="pie">{{ marca.pie }}</div>{% endif %}
+</body>
+</html>

@@ -167,7 +167,7 @@ async def familias_herramientas():
     # traduce los flags viejos a lista) para que ningún plan las reciba sin que
     # gerencia las marque. multimedia tampoco cuenta para `herramientas_activo`
     # (no es una herramienta): por eso no está en `_OTRAS_FAMILIAS`.
-    return {"familias": list(_FAMILIAS_BASE) + ["db_externa", "multimedia", "archivos"]}
+    return {"familias": list(_FAMILIAS_BASE) + ["db_externa", "multimedia", "archivos", "cotizaciones"]}
 
 
 @router.post("", response_model=PlanGerenciaOut, status_code=status.HTTP_201_CREATED)

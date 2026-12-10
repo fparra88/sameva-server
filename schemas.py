@@ -2543,6 +2543,7 @@ def _validar_modelos_plan(v: list[str] | None) -> list[str] | None:
 
 _FAMILIAS_PLAN = (
     "calendario", "sql_lectura", "http", "google_sheets", "google_docs", "db_externa", "multimedia", "archivos",
+    "cotizaciones",
 )
 
 
@@ -3659,3 +3660,71 @@ class VistaGerenciaOut(BaseModel):
     # False = este negocio no es el del número configurado: el portal no muestra nada.
     aplica: bool
     revocada: bool
+
+
+# ============================================================
+# Cotizaciones en PDF (sql/82, services/cotizaciones.py)
+# ============================================================
+class PlantillaCotizacionIn(BaseModel):
+    """Valores de la plantilla. El servicio valida de nuevo (también la vista previa)."""
+
+    diseno: Literal["clasico", "moderno"] = "clasico"
+    color_primario: str = Field("#003883", pattern=r"^#[0-9A-Fa-f]{6}$")
+    color_secundario: str = Field("#0891B2", pattern=r"^#[0-9A-Fa-f]{6}$")
+    fuente: Literal["sans", "serif", "moderna"] = "sans"
+    razon_social: str = Field("", max_length=150)
+    rfc: str = Field("", max_length=20)
+    direccion: str = Field("", max_length=300)
+    telefono: str = Field("", max_length=40)
+    correo: str = Field("", max_length=150)
+    sitio_web: str = Field("", max_length=150)
+    condiciones: str = Field("", max_length=1500)
+    pie: str = Field("", max_length=300)
+    vigencia_dias: int = Field(15, ge=1, le=365)
+    iva_modo: Literal["agregar", "incluido", "sin_iva"] = "agregar"
+    tasa_iva: Decimal = Field(Decimal("16"), ge=0, le=100)
+    moneda: Literal["MXN", "USD"] = "MXN"
+    prefijo_folio: str = Field("COT", pattern=r"^[A-Za-z0-9-]{1,10}$")
+
+
+class PlantillaCotizacionOut(PlantillaCotizacionIn):
+    tiene_logo: bool
+    # Cambia cada vez que cambia el logo: el portal la agrega a la URL para no
+    # mostrar uno viejo desde caché.
+    logo_version: str | None = None
+    actualizado_en: datetime | None = None
+
+
+class PartidaCotizacionIn(BaseModel):
+    descripcion: str = Field(..., min_length=1, max_length=300)
+    cantidad: Decimal = Field(..., gt=0, le=1_000_000)
+    precio_unitario: Decimal = Field(..., ge=0, le=100_000_000)
+
+
+class CrearCotizacionIn(BaseModel):
+    partidas: list[PartidaCotizacionIn] = Field(..., min_length=1, max_length=100)
+    cliente_nombre: str | None = Field(None, max_length=150)
+    notas: str | None = Field(None, max_length=500)
+
+
+class CotizacionOut(BaseModel):
+    id: UUID
+    folio: str
+    conversation_id: UUID | None = None
+    user_id: UUID | None = None
+    cliente_nombre: str
+    emitida_por: UUID | None = None
+    emitida_por_nombre: str | None = None
+    emitida_por_agente: bool
+    moneda: str
+    subtotal: Decimal
+    iva: Decimal
+    total: Decimal
+    vigencia_hasta: date
+    estado: str
+    created_at: datetime
+
+
+class CotizacionEnviadaOut(BaseModel):
+    cotizacion: CotizacionOut
+    mensaje: MensajeOut

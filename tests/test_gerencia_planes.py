@@ -535,7 +535,7 @@ async def test_catalogo_de_familias_para_el_panel(http_client, gerente, headers_
         # entran en los planes por sí solas.
         "familias": [
             "calendario", "sql_lectura", "http", "google_sheets", "google_docs", "db_externa", "multimedia",
-            "archivos",
+            "archivos", "cotizaciones",
         ]
     }
 

@@ -38,6 +38,7 @@ from routers import (
     clientes,
     conversaciones,
     conversaciones_historial,
+    cotizaciones,
     cuenta,
     dispositivos,
     embudo,
@@ -125,6 +126,9 @@ app.include_router(agente.router, prefix="/api")
 app.include_router(conversaciones.router, prefix="/api")
 app.include_router(conversaciones.router_contexto, prefix="/api")
 app.include_router(conversaciones_historial.router, prefix="/api")
+# Cotizaciones en PDF con la plantilla del negocio (sql/82). Emitir y enviar
+# vive en conversaciones: POST /conversaciones/{id}/cotizacion.
+app.include_router(cotizaciones.router, prefix="/api")
 # Sin JWT: lo descargan NeuroAPI/Meta con un token aleatorio (routers/media.py).
 app.include_router(media.router, prefix="/api")
 app.include_router(herramientas.router, prefix="/api")

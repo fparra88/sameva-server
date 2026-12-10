@@ -25,6 +25,9 @@ from schemas import (
     AdjuntoOut,
     AsignableOut,
     AsignarConversacionIn,
+    CotizacionEnviadaOut,
+    CotizacionOut,
+    CrearCotizacionIn,
     ContactoOut,
     ConversacionDetalleOut,
     ConversacionEstadoOut,
@@ -41,6 +44,7 @@ from schemas import (
 from config import settings
 from services import adjuntos
 from services import contexto_conversacion as contexto
+from services import cotizaciones as cotizaciones_svc
 from services import conversaciones_ocultas as ocultas
 from services.acceso_plan import acceso_plan, exigir_herramienta
 from services import asignacion_conversaciones as asig
@@ -66,6 +70,7 @@ router = APIRouter(
                 "detalle",
                 "enviar_mensaje",
                 "enviar_adjunto",
+                "enviar_cotizacion",
                 "descargar_adjunto",
                 "tomar",
                 "volver_a_ia",
@@ -349,6 +354,60 @@ async def enviar_adjunto(
     )
     await emit_mensaje(tenant_id, conversacion_id, mensaje.model_dump(mode="json"))
     return mensaje
+
+
+@router.post(
+    "/{conversacion_id}/cotizacion",
+    response_model=CotizacionEnviadaOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def enviar_cotizacion(
+    conversacion_id: UUID,
+    datos: CrearCotizacionIn,
+    usuario: UsuarioActual = Depends(usuario_actual),
+    tenant_id: UUID = Depends(tenant_actual),
+    _: None = Depends(conversacion_visible),
+    __: None = Depends(puede_operar),
+):
+    """
+    Genera la cotización en PDF con la plantilla del negocio y la manda por
+    WhatsApp como documento. Mismos permisos que mandar un adjunto. Los
+    totales los calcula el servidor. Si el cliente está en el embudo, pasa a
+    'cotizado' con el total como monto estimado.
+
+    Antes de emitir se valida que se pueda enviar (conversación tomada,
+    WhatsApp, credenciales): así no se gasta un folio en algo que no sale. Si
+    el proveedor rechaza el envío, la cotización queda emitida (se puede
+    descargar) y se devuelve el error del proveedor.
+    """
+    canal, _dest, _cred = await svc._preparar_envio(tenant_id, conversacion_id)
+    if canal != "whatsapp":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Solo se pueden enviar cotizaciones por WhatsApp",
+        )
+    cot = await cotizaciones_svc.emitir(
+        tenant_id=tenant_id,
+        partidas_crudas=[p.model_dump() for p in datos.partidas],
+        conversacion_id=conversacion_id,
+        cliente_nombre=datos.cliente_nombre,
+        notas=datos.notas,
+        emitida_por=usuario.id,
+    )
+    pdf = cot.pop("pdf")
+    fila, adjunto = await svc.enviar_adjunto_humano(
+        tenant_id, conversacion_id, pdf, cotizaciones_svc.nombre_archivo(cot["folio"]),
+        cotizaciones_svc.leyenda(cot), usuario.id,
+    )
+    await cotizaciones_svc.marcar_enviada(tenant_id, cot["id"], fila["id"])
+    mensaje = MensajeOut(
+        **dict(fila),
+        enviado_por=usuario.email,
+        adjuntos=[AdjuntoOut(**dict(adjunto))],
+    )
+    await emit_mensaje(tenant_id, conversacion_id, mensaje.model_dump(mode="json"))
+    cot["estado"] = "enviada"
+    return CotizacionEnviadaOut(cotizacion=CotizacionOut(**cot), mensaje=mensaje)
 
 
 @router.get("/{conversacion_id}/plantillas", response_model=list[PlantillaTenantOut])

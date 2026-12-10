@@ -77,7 +77,7 @@ from uuid import UUID
 import anthropic
 
 from config import settings
-from services import archivos_envio, uso_ia
+from services import archivos_envio, cotizaciones, uso_ia
 from services.agente import costos, escalar, herramientas, modelo as modelo_mod, multimedia, prompt
 from services.agente.modelos import ContextoMensaje
 from session import execute
@@ -197,6 +197,9 @@ async def responder(
     # Archivos que puede enviar (solo WhatsApp, familia `archivos`, catálogo no
     # vacío). Vacío = la tool `enviar_archivo` ni se le ofrece al modelo.
     archivos = await archivos_envio.catalogo_para_agente(contexto.tenant_id, contexto.canal)
+    # Cotización en PDF (solo WhatsApp, familia `cotizaciones`). False = la
+    # tool `generar_cotizacion` ni se le ofrece al modelo.
+    cotiza = await cotizaciones.disponible_para_agente(contexto.tenant_id, contexto.canal)
 
     nombre_modelo = config["model"]
 
@@ -205,6 +208,7 @@ async def responder(
     system = prompt.bloques_system(
         contexto, config, catalogo, claves, cacheable=True, eventos=eventos,
         archivos=archivos_envio.texto_catalogo(archivos),
+        cotizaciones=cotiza,
     )
 
     if historial_previo is not None:
@@ -223,6 +227,8 @@ async def responder(
     ]
     if archivos:
         herramientas_disponibles.append(archivos_envio.definicion(archivos))
+    if cotiza:
+        herramientas_disponibles.append(cotizaciones.definicion())
 
     consumo = Consumo()
     respuesta = Respuesta(texto="", consumo=consumo, modelo=nombre_modelo)
@@ -447,6 +453,13 @@ async def _ejecutar_llamadas(
                 trazas.append(
                     {"tool_key": "enviar_archivo", "parametros": {"archivo_id": entrada.get("archivo_id")}}
                 )
+            elif llamada.name == "generar_cotizacion":
+                trazas.append(
+                    {
+                        "tool_key": "generar_cotizacion",
+                        "parametros": {"partidas": len(entrada.get("partidas") or [])},
+                    }
+                )
             else:
                 trazas.append(
                     {
@@ -495,6 +508,16 @@ async def _ejecutar_llamadas(
                 archivo_id=str(entrada.get("archivo_id") or ""),
                 leyenda=entrada.get("leyenda"),
                 referencia_cobro=f"archivo:{llamada.id}",
+                simulacion=simulacion,
+            )
+            transferida = False
+        elif llamada.name == "generar_cotizacion":
+            # El modelo solo manda partidas; tenant, conversación y totales
+            # los pone el servidor. Cobro idempotente por el id de la llamada.
+            texto = await cotizaciones.generar_por_agente(
+                contexto=contexto,
+                entrada=entrada,
+                referencia_cobro=f"cotizacion:{llamada.id}",
                 simulacion=simulacion,
             )
             transferida = False
