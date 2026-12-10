@@ -360,8 +360,11 @@ async def test_vendedor_solo_ve_las_suyas(http_client, h, tenant_y_usuario, envi
     assert len(lista) == 1 and lista[0]["emitida_por"] == str(vend_id)
     assert lista[0]["emitida_por_nombre"] == "Persona vendedor"
     assert (await http_client.get(f"/api/cotizaciones/{del_owner['id']}/pdf", headers=hv)).status_code == 404
-    # La plantilla es cosa del negocio.
-    assert (await http_client.get("/api/cotizaciones/plantilla", headers=hv)).status_code == 403
+    # Ve la plantilla (para calcular el total) pero no la cambia.
+    assert (await http_client.get("/api/cotizaciones/plantilla", headers=hv)).status_code == 200
+    assert (await http_client.put("/api/cotizaciones/plantilla", headers=hv, json={})).status_code == 403
+    _, hp = await _usuario(tenant_id, "proveedor")
+    assert (await http_client.get("/api/cotizaciones/plantilla", headers=hp)).status_code == 403
 
 
 # ============================================================

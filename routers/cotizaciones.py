@@ -6,7 +6,8 @@ routers/conversaciones.py (POST /conversaciones/{id}/cotizacion), porque
 hereda los permisos de la conversación (quién la ve, quién puede contestar).
 
 Permisos:
-  - Ver la plantilla y el logo: el equipo del negocio (owner, member, superadmin).
+  - Ver la plantilla: el equipo del negocio y el vendedor (la necesita para
+    calcular el total al armar una cotización). El logo: el equipo del negocio.
   - Cambiar plantilla, logo y pedir la vista previa: gerencia (owner, superadmin).
   - Listar y descargar: el negocio ve todas; el vendedor solo las que emitió.
 """
@@ -52,8 +53,9 @@ def _solo_de(usuario: UsuarioActual) -> UUID | None:
 # ------------------------------------------------------------
 # Plantilla
 # ------------------------------------------------------------
-@router.get("/plantilla", response_model=PlantillaCotizacionOut, dependencies=[Depends(negocio_actual)])
-async def plantilla_ver(tenant_id: UUID = Depends(tenant_actual)):
+@router.get("/plantilla", response_model=PlantillaCotizacionOut)
+async def plantilla_ver(usuario: UsuarioActual = Depends(usuario_actual), tenant_id: UUID = Depends(tenant_actual)):
+    _solo_de(usuario)  # 403 a roles que no cotizan (proveedor)
     return PlantillaCotizacionOut(**await svc.obtener_plantilla(tenant_id))
 
 
