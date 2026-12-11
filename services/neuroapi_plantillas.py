@@ -133,10 +133,18 @@ def _una(data: Any) -> dict[str, Any] | None:
 
 
 class NeuroApiTemplateService:
-    def __init__(self, api_key: str, base_url: str, waba_id: str | None = None) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        waba_id: str | None = None,
+        phone_number_id: str = "",
+    ) -> None:
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
         self.waba_id = waba_id
+        # NeuroAPI responde MISSING_PHONE_NUMBER_ID si no sabe de qué línea hablamos.
+        self._phone_number_id = phone_number_id
 
     # --- construcción ---
     @classmethod
@@ -151,7 +159,11 @@ class NeuroApiTemplateService:
         api_key = cred["access_token"] or settings.NEUROAPI_API_KEY
         if not api_key:
             raise PlantillaApiError("El negocio no tiene clave de NeuroAPI")
-        return cls(api_key=api_key, base_url=settings.NEUROAPI_API_BASE_URL)
+        return cls(
+            api_key=api_key,
+            base_url=settings.NEUROAPI_API_BASE_URL,
+            phone_number_id=cred["phone_number_id"] or settings.NEUROAPI_PHONE_NUMBER_ID or "",
+        )
 
     @staticmethod
     async def proveedor_envio(tenant_id: UUID) -> NeuroApiProvider:
@@ -183,6 +195,10 @@ class NeuroApiTemplateService:
     ) -> Any:
         url = f"{self._base_url}{RUTA}{ruta}"
         headers = {"x-api-key": self._api_key, "Content-Type": "application/json"}
+        if self._phone_number_id:
+            params = {**(params or {}), "phone_number_id": self._phone_number_id}
+            if cuerpo is not None:
+                cuerpo = {"from_phone_number_id": self._phone_number_id, **cuerpo}
         async with httpx.AsyncClient(timeout=TIMEOUT_S) as cliente:
             try:
                 r = await cliente.request(metodo, url, params=params, json=cuerpo, headers=headers)
