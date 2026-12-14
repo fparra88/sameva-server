@@ -42,6 +42,7 @@ from jobs.tareas_background import job_tareas_vencidas
 from realtime import broadcast_alerta
 from services.correo import ErrorEnvioCorreo, enviar_resumen_alertas
 from services.pipeline_estados import ESTADOS_CERRADOS
+from services.preferencias_correo import RESUMEN_DIARIO, sql_no_apagada
 from session import fetch_all, fetch_value
 
 log = logging.getLogger("operativai.jobs.alertas")
@@ -160,9 +161,10 @@ _SELECT_NO_LEIDAS = """
 
 # Mismo query que _emails_gerencia en routers/alertas.py: se duplica en vez
 # de importar un helper privado de otro módulo por cuatro líneas de SQL.
-_SELECT_EMAILS_GERENCIA = """
+_SELECT_EMAILS_GERENCIA = f"""
     SELECT email FROM portal_users
     WHERE tenant_id = $1 AND role = ANY($2::text[]) AND is_active = true
+    {sql_no_apagada("portal_users", 3)}
 """
 
 
@@ -186,7 +188,9 @@ async def job_resumen_diario_alertas() -> None:
 
     correos_enviados = 0
     for tenant_id, info in por_tenant.items():
-        emails = await fetch_all(_SELECT_EMAILS_GERENCIA, tenant_id, list(ROLES_GERENCIA))
+        emails = await fetch_all(
+            _SELECT_EMAILS_GERENCIA, tenant_id, list(ROLES_GERENCIA), RESUMEN_DIARIO
+        )
         for fila_email in emails:
             try:
                 await enviar_resumen_alertas(

@@ -61,6 +61,7 @@ from routers import (
     plantillas_whatsapp,
     plantillas_whatsapp_tenant,
     perfil,
+    preferencias_correo,
     pipeline_config,
     planes_publicos,
     reportes,
@@ -106,6 +107,8 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api")
 # Perfil personal (datos + foto) del usuario de la sesión, desde /preferencias.
 app.include_router(perfil.router, prefix="/api")
+# Qué categorías de correo quiere recibir cada usuario (sql/84).
+app.include_router(preferencias_correo.router, prefix="/api")
 app.include_router(cuenta.router, prefix="/api")
 # Cuestionario de bienvenida: prompt, módulos y plan recomendado.
 app.include_router(onboarding.router, prefix="/api")

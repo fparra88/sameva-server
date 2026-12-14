@@ -22,6 +22,7 @@ from uuid import UUID
 
 from deps import ROLES_NEGOCIO
 from services.correo import enviar_notificacion_negocio
+from services.preferencias_correo import categoria_de_tipo, sql_no_apagada
 from session import fetch_all
 
 log = logging.getLogger("operativai.correo_espejo")
@@ -58,24 +59,31 @@ def destinatarios(cuentas: Iterable[Any], excluir: Iterable[UUID] = ()) -> list[
     return salida
 
 
-async def cuentas_de_la_alerta(tenant_id: UUID, portal_user_id: Optional[UUID]) -> list[Any]:
-    """Cuentas candidatas a recibir la alerta, leídas de BD (A1, CL-13)."""
+async def cuentas_de_la_alerta(
+    tenant_id: UUID, portal_user_id: Optional[UUID], categoria: Optional[str] = None
+) -> list[Any]:
+    """
+    Cuentas candidatas a recibir la alerta, leídas de BD (A1, CL-13). Con
+    `categoria`, se descartan las que la apagaron en sus preferencias de correo.
+    """
     if portal_user_id is not None:
+        filtro = sql_no_apagada("portal_users", 3) if categoria else ""
+        args: list[Any] = [tenant_id, portal_user_id] + ([categoria] if categoria else [])
         return await fetch_all(
-            """
+            f"""
             SELECT id, email, is_active FROM portal_users
-            WHERE tenant_id = $1 AND id = $2 AND is_active = true
+            WHERE tenant_id = $1 AND id = $2 AND is_active = true {filtro}
             """,
-            tenant_id,
-            portal_user_id,
+            *args,
         )
+    filtro = sql_no_apagada("portal_users", 3) if categoria else ""
+    args = [tenant_id, list(ROLES_NEGOCIO)] + ([categoria] if categoria else [])
     return await fetch_all(
-        """
+        f"""
         SELECT id, email, is_active FROM portal_users
-        WHERE tenant_id = $1 AND role = ANY($2::text[]) AND is_active = true
+        WHERE tenant_id = $1 AND role = ANY($2::text[]) AND is_active = true {filtro}
         """,
-        tenant_id,
-        list(ROLES_NEGOCIO),
+        *args,
     )
 
 
@@ -94,7 +102,7 @@ async def espejar(
     try:
         if not debe_espejarse(tipo):
             return 0
-        cuentas = await cuentas_de_la_alerta(tenant_id, portal_user_id)
+        cuentas = await cuentas_de_la_alerta(tenant_id, portal_user_id, categoria_de_tipo(tipo))
         enviados = 0
         for destino in destinatarios(cuentas, excluir_correo_a):
             try:

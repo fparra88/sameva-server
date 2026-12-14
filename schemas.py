@@ -144,7 +144,8 @@ class PerfilIn(BaseModel):
     apellido_materno: str | None = Field(default=None, max_length=100)
     fecha_nacimiento: date | None = None
     genero: GeneroPerfil | None = None
-    empresa: str | None = Field(default=None, max_length=255)
+    # El nombre del negocio ya no se guarda aquí (era un dato por usuario que
+    # nunca tocaba tenants.name): se cambia con PUT /perfil/negocio.
 
     @field_validator("nombres", "apellido_paterno", "apellido_materno", mode="after")
     @classmethod
@@ -154,10 +155,6 @@ class PerfilIn(BaseModel):
             raise ValueError("Solo letras, espacios, guion, apóstrofo o punto")
         return v
 
-    @field_validator("empresa", mode="after")
-    @classmethod
-    def _empresa(cls, v: str | None) -> str | None:
-        return _limpiar_texto(v)
 
     @field_validator("fecha_nacimiento")
     @classmethod
@@ -173,6 +170,37 @@ class PerfilIn(BaseModel):
         if edad > EDAD_MAXIMA:
             raise ValueError("Revisa la fecha de nacimiento")
         return v
+
+
+class NegocioNombreIn(BaseModel):
+    """PUT /api/perfil/negocio: nuevo nombre del negocio (global, solo el dueño)."""
+
+    nombre: str = Field(min_length=2, max_length=255)
+
+    @field_validator("nombre", mode="after")
+    @classmethod
+    def _nombre(cls, v: str) -> str:
+        v = _limpiar_texto(v) or ""
+        if len(v) < 2:
+            raise ValueError("El nombre del negocio debe tener al menos 2 caracteres")
+        return v
+
+
+class CategoriaCorreoOut(BaseModel):
+    id: str
+    etiqueta: str
+    descripcion: str
+    activo: bool
+
+
+class PreferenciasCorreoOut(BaseModel):
+    categorias: list[CategoriaCorreoOut]
+
+
+class PreferenciasCorreoIn(BaseModel):
+    """PUT /api/preferencias/correo: solo las categorías que cambian, {id: activa}."""
+
+    categorias: dict[str, bool] = Field(min_length=1)
 
 
 class PerfilOut(BaseModel):

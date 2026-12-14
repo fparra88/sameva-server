@@ -31,6 +31,7 @@ from config import settings
 from realtime import broadcast_alerta
 from routers.perfil import faltantes as campos_faltantes
 from services.correo import ErrorEnvioCorreo, enviar_recordatorio_perfil, texto_faltantes
+from services.preferencias_correo import RECORDATORIO_PERFIL, correo_activo
 from session import execute, fetch_all
 
 log = logging.getLogger("operativai.jobs.perfil")
@@ -108,9 +109,11 @@ async def job_recordatorio_perfil(usuarios: list[UUID] | None = None) -> int:
             log.exception("No se pudo crear el recordatorio de perfil en la campana de %s", u["id"])
 
         try:
-            await enviar_recordatorio_perfil(
-                u["email"], u["nombres"], faltan, u["dias_restantes"]
-            )
+            # La campana ya se actualizó arriba; solo el correo es opcional.
+            if await correo_activo(u["id"], RECORDATORIO_PERFIL):
+                await enviar_recordatorio_perfil(
+                    u["email"], u["nombres"], faltan, u["dias_restantes"]
+                )
         except ErrorEnvioCorreo:
             log.error("No se pudo mandar el recordatorio de perfil a %s", u["email"])
 

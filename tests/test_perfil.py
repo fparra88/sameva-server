@@ -84,12 +84,11 @@ async def test_con_los_obligatorios_queda_completo_y_los_opcionales_pueden_ir_va
 
 @pytest.mark.asyncio
 async def test_se_puede_guardar_a_medias(http_client, h):
-    r = await http_client.put("/api/perfil", json={"nombres": "Ana", "empresa": "Ferretería"}, headers=h)
+    r = await http_client.put("/api/perfil", json={"nombres": "Ana"}, headers=h)
 
     assert r.status_code == 200
     assert r.json()["completo"] is False
     assert r.json()["faltantes"] == ["apellido_paterno", "fecha_nacimiento", "genero"]
-    assert r.json()["empresa"] == "Ferretería"
 
 
 @pytest.mark.asyncio
@@ -102,7 +101,7 @@ async def test_vaciar_un_obligatorio_lo_vuelve_incompleto_y_la_fecha_de_completa
     )
 
     # Cambiar un opcional no toca la fecha de completado.
-    await _put(http_client, h, empresa="Otra")
+    await _put(http_client, h, apellido_materno="Otra")
     assert await fetch_value(
         "SELECT perfil_completado_en FROM portal_users WHERE id = $1", tenant_y_usuario["usuario_id"]
     ) == primera
@@ -116,25 +115,52 @@ async def test_vaciar_un_obligatorio_lo_vuelve_incompleto_y_la_fecha_de_completa
 
 @pytest.mark.asyncio
 async def test_limpia_espacios_y_convierte_vacios_en_null(http_client, h):
-    r = await _put(http_client, h, nombres="  Juan   Carlos ", apellido_materno="   ", empresa="  ACME  ")
+    r = await _put(http_client, h, nombres="  Juan   Carlos ", apellido_materno="   ")
 
     perfil = r.json()
     assert perfil["nombres"] == "Juan Carlos"
     assert perfil["apellido_materno"] is None
-    assert perfil["empresa"] == "ACME"
 
 
 @pytest.mark.asyncio
-async def test_una_empresa_propia_manda_sobre_la_del_negocio(http_client, h, tenant_y_usuario):
+async def test_el_perfil_ya_no_cambia_el_nombre_del_negocio(http_client, h, tenant_y_usuario):
+    # Un `empresa` que llegue en el PUT del perfil se ignora.
     r = await _put(http_client, h, empresa="Grupo ACME")
+    assert r.status_code == 200
+    assert r.json()["empresa"] == "Test Tenant"
+
+
+@pytest.mark.asyncio
+async def test_el_owner_cambia_el_nombre_del_negocio_globalmente(http_client, h, tenant_y_usuario):
+    r = await http_client.put("/api/perfil/negocio", json={"nombre": "  Grupo   ACME "}, headers=h)
+
+    assert r.status_code == 200
     assert r.json()["empresa"] == "Grupo ACME"
     assert await fetch_value(
-        "SELECT empresa FROM portal_users WHERE id = $1", tenant_y_usuario["usuario_id"]
+        "SELECT name FROM tenants WHERE id = $1", tenant_y_usuario["tenant_id"]
     ) == "Grupo ACME"
+    yo = (await http_client.get("/api/auth/yo", headers=h)).json()
+    assert yo["nombre_negocio"] == "Grupo ACME"
 
-    # Borrarla no deja el campo vacío: vuelve a verse el nombre del negocio.
-    r = await _put(http_client, h, empresa=None)
-    assert r.json()["empresa"] == "Test Tenant"
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("nombre", ["", " a ", "x" * 256])
+async def test_nombre_de_negocio_invalido_es_422(http_client, h, nombre):
+    r = await http_client.put("/api/perfil/negocio", json={"nombre": nombre}, headers=h)
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_solo_el_owner_cambia_el_nombre_del_negocio(http_client, tenant_y_usuario):
+    await execute("UPDATE portal_users SET role = 'member' WHERE id = $1", tenant_y_usuario["usuario_id"])
+    h = {"Authorization": f"Bearer {tenant_y_usuario['token']}"}
+
+    r = await http_client.put("/api/perfil/negocio", json={"nombre": "Otro"}, headers=h)
+
+    assert r.status_code == 403
+    assert await fetch_value(
+        "SELECT name FROM tenants WHERE id = $1", tenant_y_usuario["tenant_id"]
+    ) == "Test Tenant"
 
 
 @pytest.mark.asyncio
@@ -148,7 +174,6 @@ async def test_una_empresa_propia_manda_sobre_la_del_negocio(http_client, h, ten
         ("nombres", "a" * 101),
         ("genero", "otro"),
         ("genero", "Femenino"),
-        ("empresa", "x" * 256),
         ("fecha_nacimiento", "no-es-fecha"),
     ],
 )

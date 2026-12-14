@@ -17,8 +17,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 
 from config import settings
-from deps import UsuarioActual, usuario_actual
-from schemas import CAMPOS_PERFIL_OBLIGATORIOS, PerfilIn, PerfilOut
+from deps import UsuarioActual, owner_sin_impersonar, usuario_actual
+from schemas import CAMPOS_PERFIL_OBLIGATORIOS, NegocioNombreIn, PerfilIn, PerfilOut
 from services.imagen import ImagenInvalida, validar_foto
 from session import execute, fetch_one, transaccion
 
@@ -28,13 +28,13 @@ router = APIRouter(prefix="/perfil", tags=["perfil"])
 # servidor), así que se compara contra LOCALTIMESTAMP y no contra NOW():
 # los dos lados en la misma zona.
 #
-# `empresa` cae por defecto en el nombre del negocio, que ya se pidió al
-# crear la cuenta: no se le vuelve a preguntar a nadie. Si la persona
-# escribe otra, manda la suya; si la borra, vuelve a verse la del negocio.
+# `empresa` es siempre el nombre del negocio (tenants.name): un solo valor
+# global, el mismo para todo el equipo y el que usa el resto de la plataforma.
+# Solo el dueño lo cambia, con PUT /perfil/negocio.
 _SELECT_PERFIL = """
     SELECT pu.nombres, pu.apellido_paterno, pu.apellido_materno,
            pu.fecha_nacimiento, pu.genero,
-           COALESCE(pu.empresa, t.name) AS empresa,
+           t.name AS empresa,
            pu.perfil_completado_en,
            f.actualizada_en AS foto_actualizada_en,
            CEIL(EXTRACT(EPOCH FROM (pu.created_at + make_interval(days => $2))
@@ -112,9 +112,8 @@ async def guardar_perfil(
                 apellido_materno = $4,
                 fecha_nacimiento = $5,
                 genero           = $6,
-                empresa          = $7,
                 perfil_completado_en = CASE
-                    WHEN $8 THEN COALESCE(perfil_completado_en, NOW())
+                    WHEN $7 THEN COALESCE(perfil_completado_en, NOW())
                     ELSE NULL
                 END
             WHERE id = $1
@@ -126,7 +125,6 @@ async def guardar_perfil(
             datos.apellido_materno,
             datos.fecha_nacimiento,
             datos.genero,
-            datos.empresa,
             completo,
         )
 
@@ -141,6 +139,20 @@ async def guardar_perfil(
                 usuario.id,
             )
 
+    return await _perfil(usuario.id)
+
+
+@router.put("/negocio", response_model=PerfilOut)
+async def cambiar_nombre_negocio(
+    datos: NegocioNombreIn, usuario: UsuarioActual = Depends(owner_sin_impersonar)
+) -> PerfilOut:
+    """
+    Cambia el nombre del negocio (tenants.name) para toda la plataforma.
+    Solo el dueño, con sesión propia; el portal pide confirmación antes.
+    """
+    if usuario.tenant_id is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Negocio no encontrado")
+    await execute("UPDATE tenants SET name = $2 WHERE id = $1", usuario.tenant_id, datos.nombre)
     return await _perfil(usuario.id)
 
 

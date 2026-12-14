@@ -88,6 +88,8 @@ TABLAS = [
     ("message_transcripciones", "portal"),
     # sql/78: catálogo de archivos que el agente envía por WhatsApp.
     ("tenant_archivos", "portal"),
+    # sql/84: categorías de correo que cada usuario apagó.
+    ("portal_user_preferencias_correo", "portal"),
 ]
 
 FUNCIONES = [

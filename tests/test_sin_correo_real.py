@@ -54,7 +54,7 @@ async def test_enviar_notificacion_con_smtp_forzado_no_toca_smtplib(
 async def test_espejo_de_una_alerta_no_toca_smtplib(
     monkeypatch: pytest.MonkeyPatch, smtplib_prohibido, smtp_forzado, sin_correo_real
 ) -> None:
-    async def _cuentas(tenant_id, portal_user_id):
+    async def _cuentas(tenant_id, portal_user_id, categoria=None):
         return [{"id": uuid4(), "email": "dueno@x.com", "is_active": True}]
 
     monkeypatch.setattr(correo_espejo, "cuentas_de_la_alerta", _cuentas)
@@ -70,7 +70,7 @@ async def test_espejo_de_una_alerta_no_toca_smtplib(
 async def test_espejo_sin_smtp_no_llega_ni_al_doble(
     monkeypatch: pytest.MonkeyPatch, smtplib_prohibido, sin_correo_real
 ) -> None:
-    async def _cuentas(tenant_id, portal_user_id):
+    async def _cuentas(tenant_id, portal_user_id, categoria=None):
         return [{"id": uuid4(), "email": "dueno@x.com", "is_active": True}]
 
     monkeypatch.setattr(correo_espejo, "cuentas_de_la_alerta", _cuentas)
