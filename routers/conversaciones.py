@@ -44,6 +44,7 @@ from schemas import (
 from config import settings
 from services import adjuntos
 from services import contexto_conversacion as contexto
+from routers.cotizaciones import alcance_cotizaciones
 from services import cotizaciones as cotizaciones_svc
 from services import conversaciones_ocultas as ocultas
 from services.acceso_plan import acceso_plan, exigir_herramienta
@@ -71,6 +72,7 @@ router = APIRouter(
                 "enviar_mensaje",
                 "enviar_adjunto",
                 "enviar_cotizacion",
+                "reenviar_cotizacion",
                 "descargar_adjunto",
                 "tomar",
                 "volver_a_ia",
@@ -399,7 +401,7 @@ async def enviar_cotizacion(
         tenant_id, conversacion_id, pdf, cotizaciones_svc.nombre_archivo(cot["folio"]),
         cotizaciones_svc.leyenda(cot), usuario.id,
     )
-    await cotizaciones_svc.marcar_enviada(tenant_id, cot["id"], fila["id"])
+    await cotizaciones_svc.marcar_enviada(tenant_id, cot["id"], fila["id"], enviado_por=usuario.id)
     mensaje = MensajeOut(
         **dict(fila),
         enviado_por=usuario.email,
@@ -408,6 +410,49 @@ async def enviar_cotizacion(
     await emit_mensaje(tenant_id, conversacion_id, mensaje.model_dump(mode="json"))
     cot["estado"] = "enviada"
     return CotizacionEnviadaOut(cotizacion=CotizacionOut(**cot), mensaje=mensaje)
+
+
+@router.post(
+    "/{conversacion_id}/cotizaciones/{cotizacion_id}/reenviar",
+    response_model=CotizacionEnviadaOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def reenviar_cotizacion(
+    conversacion_id: UUID,
+    cotizacion_id: UUID,
+    usuario: UsuarioActual = Depends(usuario_actual),
+    tenant_id: UUID = Depends(tenant_actual),
+    _: None = Depends(conversacion_visible),
+    __: None = Depends(puede_operar),
+):
+    """
+    Vuelve a mandar por WhatsApp una cotización ya emitida: el MISMO PDF y el
+    mismo folio, sin regenerar (lo enviado no cambia aunque la plantilla sí).
+    Mismos permisos que mandar un adjunto. La conversación tiene que ser del
+    mismo cliente de la cotización (409 `cliente_distinto`); el vendedor solo
+    reenvía las que él emitió. No cambia la etapa del embudo.
+    """
+    solo_de = alcance_cotizaciones(usuario)
+    cot, pdf = await cotizaciones_svc.para_reenviar(tenant_id, cotizacion_id, conversacion_id, solo_de=solo_de)
+    canal, _dest, _cred = await svc._preparar_envio(tenant_id, conversacion_id)
+    if canal != "whatsapp":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Solo se pueden enviar cotizaciones por WhatsApp",
+        )
+    fila, adjunto = await svc.enviar_adjunto_humano(
+        tenant_id, conversacion_id, pdf, cotizaciones_svc.nombre_archivo(cot["folio"]),
+        cotizaciones_svc.leyenda(cot), usuario.id,
+    )
+    await cotizaciones_svc.marcar_enviada(tenant_id, cot["id"], fila["id"], enviado_por=usuario.id)
+    mensaje = MensajeOut(
+        **dict(fila),
+        enviado_por=usuario.email,
+        adjuntos=[AdjuntoOut(**dict(adjunto))],
+    )
+    await emit_mensaje(tenant_id, conversacion_id, mensaje.model_dump(mode="json"))
+    datos = await cotizaciones_svc.detalle(tenant_id, cotizacion_id, solo_de=solo_de)
+    return CotizacionEnviadaOut(cotizacion=CotizacionOut(**datos), mensaje=mensaje)
 
 
 @router.get("/{conversacion_id}/plantillas", response_model=list[PlantillaTenantOut])

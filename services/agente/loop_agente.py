@@ -200,6 +200,9 @@ async def responder(
     # Cotización en PDF (solo WhatsApp, familia `cotizaciones`). False = la
     # tool `generar_cotizacion` ni se le ofrece al modelo.
     cotiza = await cotizaciones.disponible_para_agente(contexto.tenant_id, contexto.canal)
+    # Historial de ESTE cliente (cualquier canal, es solo lectura). Vacío = las
+    # tools `consultar_cotizaciones` y `reenviar_cotizacion` ni se ofrecen.
+    cot_cliente = await cotizaciones.catalogo_para_agente(contexto.tenant_id, contexto.user_id)
 
     nombre_modelo = config["model"]
 
@@ -209,6 +212,7 @@ async def responder(
         contexto, config, catalogo, claves, cacheable=True, eventos=eventos,
         archivos=archivos_envio.texto_catalogo(archivos),
         cotizaciones=cotiza,
+        historial_cotizaciones=bool(cot_cliente),
     )
 
     if historial_previo is not None:
@@ -229,6 +233,10 @@ async def responder(
         herramientas_disponibles.append(archivos_envio.definicion(archivos))
     if cotiza:
         herramientas_disponibles.append(cotizaciones.definicion())
+    if cot_cliente:
+        herramientas_disponibles.append(cotizaciones.definicion_consulta(cot_cliente))
+        if contexto.canal == "whatsapp" and (reenvio := cotizaciones.definicion_reenvio(cot_cliente)):
+            herramientas_disponibles.append(reenvio)
 
     consumo = Consumo()
     respuesta = Respuesta(texto="", consumo=consumo, modelo=nombre_modelo)
@@ -460,6 +468,8 @@ async def _ejecutar_llamadas(
                         "parametros": {"partidas": len(entrada.get("partidas") or [])},
                     }
                 )
+            elif llamada.name in ("consultar_cotizaciones", "reenviar_cotizacion"):
+                trazas.append({"tool_key": llamada.name, "parametros": {"folio": entrada.get("folio")}})
             else:
                 trazas.append(
                     {
@@ -518,6 +528,20 @@ async def _ejecutar_llamadas(
                 contexto=contexto,
                 entrada=entrada,
                 referencia_cobro=f"cotizacion:{llamada.id}",
+                simulacion=simulacion,
+            )
+            transferida = False
+        elif llamada.name == "consultar_cotizaciones":
+            # Solo lectura y siempre del cliente de la conversación.
+            texto = await cotizaciones.consultar_por_agente(
+                contexto=contexto, entrada=entrada, simulacion=simulacion
+            )
+            transferida = False
+        elif llamada.name == "reenviar_cotizacion":
+            texto = await cotizaciones.reenviar_por_agente(
+                contexto=contexto,
+                entrada=entrada,
+                referencia_cobro=f"reenvio:{llamada.id}",
                 simulacion=simulacion,
             )
             transferida = False

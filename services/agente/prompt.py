@@ -231,6 +231,7 @@ def bloques_system(
     eventos: list[dict[str, Any]] | None = None,
     archivos: str = "",
     cotizaciones: bool = False,
+    historial_cotizaciones: bool = False,
 ) -> list[dict[str, Any]]:
     """
     Los dos bloques de system, en orden de volatilidad.
@@ -271,6 +272,11 @@ def bloques_system(
         from services.cotizaciones import TEXTO_PROMPT as TEXTO_COTIZACIONES  # noqa: PLC0415
 
         partes.append(TEXTO_COTIZACIONES)
+
+    if historial_cotizaciones:
+        from services.cotizaciones import TEXTO_PROMPT_HISTORIAL  # noqa: PLC0415
+
+        partes.append(TEXTO_PROMPT_HISTORIAL)
 
     reglas_citas = _reglas_de_citas(claves_herramientas)
     if reglas_citas:

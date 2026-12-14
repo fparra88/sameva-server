@@ -12,6 +12,8 @@ Permisos:
   - Listar y descargar: el negocio ve todas; el vendedor solo las que emitió.
 """
 
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Response, UploadFile, status
@@ -26,7 +28,7 @@ from deps import (
     tenant_actual,
     usuario_actual,
 )
-from schemas import CotizacionOut, PlantillaCotizacionIn, PlantillaCotizacionOut
+from schemas import CotizacionDetalleOut, CotizacionOut, PlantillaCotizacionIn, PlantillaCotizacionOut
 from services import adjuntos
 from services import cotizaciones as svc
 
@@ -41,7 +43,7 @@ def _cabeceras_pdf(nombre: str) -> dict[str, str]:
     return {**adjuntos.cabeceras_descarga(nombre, privado=True), "X-Content-Type-Options": "nosniff"}
 
 
-def _solo_de(usuario: UsuarioActual) -> UUID | None:
+def alcance_cotizaciones(usuario: UsuarioActual) -> UUID | None:
     """None = ve todas las del negocio; un id = solo las que emitió (vendedor)."""
     if usuario.role in ROLES_NEGOCIO:
         return None
@@ -55,7 +57,7 @@ def _solo_de(usuario: UsuarioActual) -> UUID | None:
 # ------------------------------------------------------------
 @router.get("/plantilla", response_model=PlantillaCotizacionOut)
 async def plantilla_ver(usuario: UsuarioActual = Depends(usuario_actual), tenant_id: UUID = Depends(tenant_actual)):
-    _solo_de(usuario)  # 403 a roles que no cotizan (proveedor)
+    alcance_cotizaciones(usuario)  # 403 a roles que no cotizan (proveedor)
     return PlantillaCotizacionOut(**await svc.obtener_plantilla(tenant_id))
 
 
@@ -109,12 +111,31 @@ async def plantilla_vista_previa(
 @router.get("", response_model=list[CotizacionOut])
 async def listar(
     conversacion_id: UUID | None = Query(None),
+    user_id: UUID | None = Query(None, description="Solo las de este cliente."),
+    q: str | None = Query(None, max_length=100, description="Folio o nombre del cliente."),
+    origen: Literal["agente", "persona"] | None = Query(None),
+    estado: Literal["emitida", "enviada"] | None = Query(None),
+    vigencia: Literal["vigente", "vencida"] | None = Query(None),
+    antes: datetime | None = Query(None, description="Cursor: `created_at` de la última que ya tienes."),
     limite: int = Query(50, ge=1, le=200),
     usuario: UsuarioActual = Depends(usuario_actual),
     tenant_id: UUID = Depends(tenant_actual),
 ):
-    filas = await svc.listar(tenant_id, solo_de=_solo_de(usuario), conversacion_id=conversacion_id, limite=limite)
+    filas = await svc.listar(
+        tenant_id, solo_de=alcance_cotizaciones(usuario), conversacion_id=conversacion_id, user_id=user_id,
+        texto=q, origen=origen, estado=estado, vigencia=vigencia, antes=antes, limite=limite,
+    )
     return [CotizacionOut(**f) for f in filas]
+
+
+@router.get("/{cotizacion_id}", response_model=CotizacionDetalleOut)
+async def ver(
+    cotizacion_id: UUID,
+    usuario: UsuarioActual = Depends(usuario_actual),
+    tenant_id: UUID = Depends(tenant_actual),
+):
+    """Con partidas y cada envío. El vendedor solo ve las que emitió; otra da 404."""
+    return CotizacionDetalleOut(**await svc.detalle(tenant_id, cotizacion_id, solo_de=alcance_cotizaciones(usuario)))
 
 
 @router.get("/{cotizacion_id}/pdf")
@@ -123,5 +144,5 @@ async def descargar_pdf(
     usuario: UsuarioActual = Depends(usuario_actual),
     tenant_id: UUID = Depends(tenant_actual),
 ) -> Response:
-    folio, pdf = await svc.leer_pdf(tenant_id, cotizacion_id, solo_de=_solo_de(usuario))
+    folio, pdf = await svc.leer_pdf(tenant_id, cotizacion_id, solo_de=alcance_cotizaciones(usuario))
     return Response(content=pdf, media_type="application/pdf", headers=_cabeceras_pdf(svc.nombre_archivo(folio)))

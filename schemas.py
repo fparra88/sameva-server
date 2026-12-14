@@ -3723,6 +3723,33 @@ class CotizacionOut(BaseModel):
     vigencia_hasta: date
     estado: str
     created_at: datetime
+    # Calculada con el día de hoy en la zona del negocio (no se guarda).
+    vencida: bool = False
+    # Cuántas veces se ha enviado al cliente (primer envío + reenvíos).
+    envios: int = 0
+
+
+class PartidaCotizacionOut(BaseModel):
+    orden: int
+    descripcion: str
+    cantidad: Decimal
+    precio_unitario: Decimal
+    importe: Decimal
+
+
+class EnvioCotizacionOut(BaseModel):
+    id: UUID
+    created_at: datetime
+    por_agente: bool
+    enviado_por_nombre: str | None = None
+
+
+class CotizacionDetalleOut(CotizacionOut):
+    notas: str = ""
+    iva_modo: str
+    tasa_iva: Decimal
+    partidas: list[PartidaCotizacionOut]
+    historial_envios: list[EnvioCotizacionOut]
 
 
 class CotizacionEnviadaOut(BaseModel):

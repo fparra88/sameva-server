@@ -168,10 +168,10 @@ async def _usuario(tenant_id, role):
     return uid, {"Authorization": f"Bearer {crear_access_token(uid, tenant_id, role)}"}
 
 
-async def _conversacion(tenant_id, estado_pipeline=None):
+async def _conversacion(tenant_id, estado_pipeline=None, whatsapp="523300000000"):
     user_id = await fetch_value(
-        "INSERT INTO users (tenant_id, display_name, whatsapp_id) VALUES ($1, 'Ana López', '523300000000') RETURNING id",
-        tenant_id,
+        "INSERT INTO users (tenant_id, display_name, whatsapp_id) VALUES ($1, 'Ana López', $2) RETURNING id",
+        tenant_id, whatsapp,
     )
     conv_id = await fetch_value(
         "INSERT INTO conversations (tenant_id, user_id, channel_type, status) VALUES ($1, $2, 'whatsapp', 'transferred') RETURNING id",
@@ -401,3 +401,199 @@ async def test_la_familia_es_opcional():
     from services import numeros_reglas as nr
 
     assert "cotizaciones" in nr.FAMILIAS_OPCIONALES
+
+
+# ============================================================
+# Historial, reenvío y consulta del agente (sql/83)
+# ============================================================
+@pytest.fixture
+def pdf_falso(monkeypatch):
+    """El historial y el reenvío no dependen del render: se prueban sin WeasyPrint."""
+    async def a_pdf(_html):
+        return b"%PDF-1.4\n% pdf de prueba\n%%EOF\n"
+
+    monkeypatch.setattr(svc, "armar_html", lambda **_k: "<html></html>")
+    monkeypatch.setattr(svc, "html_a_pdf", a_pdf)
+
+
+async def _emitir_enviada(http_client, h, conv_id, partidas=None):
+    r = await http_client.post(
+        f"/api/conversaciones/{conv_id}/cotizacion", headers=h, json={"partidas": partidas or PARTIDAS}
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["cotizacion"]
+
+
+async def test_reenviar_manda_el_mismo_pdf_y_registra_el_envio(http_client, h, tenant_y_usuario, envio_falso, pdf_falso):
+    conv_id, _ = await _conversacion(tenant_y_usuario["tenant_id"])
+    cot = await _emitir_enviada(http_client, h, conv_id)
+    original = await fetch_value("SELECT pdf FROM cotizaciones WHERE id = $1", cot["id"])
+
+    r = await http_client.post(f"/api/conversaciones/{conv_id}/cotizaciones/{cot['id']}/reenviar", headers=h)
+    assert r.status_code == 201, r.text
+    assert r.json()["cotizacion"]["folio"] == "COT-0001" and r.json()["cotizacion"]["envios"] == 2
+
+    # Mismo documento, mismo nombre: no se regeneró ni gastó un folio nuevo.
+    assert len(envio_falso) == 2 and envio_falso[1].info.nombre == "Cotizacion-COT-0001.pdf"
+    assert await fetch_value("SELECT pdf FROM cotizaciones WHERE id = $1", cot["id"]) == original
+    assert await fetch_value("SELECT COUNT(*) FROM cotizaciones WHERE tenant_id = $1", tenant_y_usuario["tenant_id"]) == 1
+
+    det = (await http_client.get(f"/api/cotizaciones/{cot['id']}", headers=h)).json()
+    assert det["envios"] == 2 and len(det["historial_envios"]) == 2
+    assert [p["descripcion"] for p in det["partidas"]] == ["Sala 3 piezas", "Mesa de centro"]
+    assert det["vencida"] is False
+
+
+async def test_no_se_reenvia_a_otro_cliente(http_client, h, tenant_y_usuario, envio_falso, pdf_falso):
+    tenant_id = tenant_y_usuario["tenant_id"]
+    conv_a, _ = await _conversacion(tenant_id)
+    conv_b, _ = await _conversacion(tenant_id, whatsapp="523300000001")
+    cot = await _emitir_enviada(http_client, h, conv_a)
+    antes = len(envio_falso)
+
+    r = await http_client.post(f"/api/conversaciones/{conv_b}/cotizaciones/{cot['id']}/reenviar", headers=h)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "cliente_distinto"
+    assert len(envio_falso) == antes
+
+
+async def test_reenviar_de_otro_negocio_o_vendedor_ajeno_es_404(http_client, h, tenant_y_usuario, envio_falso, pdf_falso):
+    tenant_id = tenant_y_usuario["tenant_id"]
+    conv_id, _ = await _conversacion(tenant_id)
+    cot = await _emitir_enviada(http_client, h, conv_id)
+    _, hv = await _usuario(tenant_id, "vendedor")
+    url = f"/api/conversaciones/{conv_id}/cotizaciones/{cot['id']}/reenviar"
+    r = await http_client.post(url, headers=hv)
+    assert r.status_code in (403, 404)  # la conversación puede no ser suya; la cotización no lo es
+    assert (await http_client.get(f"/api/cotizaciones/{cot['id']}", headers=hv)).status_code == 404
+    assert len(envio_falso) == 1
+
+
+async def test_filtros_del_historial(http_client, h, tenant_y_usuario, envio_falso, pdf_falso):
+    tenant_id = tenant_y_usuario["tenant_id"]
+    conv_id, user_id = await _conversacion(tenant_id)
+    vieja = await _emitir_enviada(http_client, h, conv_id)
+    await _emitir_enviada(http_client, h, conv_id, PARTIDAS[:1])
+    await svc.emitir(tenant_id=tenant_id, partidas_crudas=PARTIDAS[:1], conversacion_id=conv_id, por_agente=True)
+    await execute("UPDATE cotizaciones SET vigencia_hasta = CURRENT_DATE - 30 WHERE id = $1", vieja["id"])
+
+    async def folios(**params):
+        r = await http_client.get("/api/cotizaciones", headers=h, params=params)
+        assert r.status_code == 200, r.text
+        return [c["folio"] for c in r.json()]
+
+    assert await folios() == ["COT-0003", "COT-0002", "COT-0001"]
+    assert await folios(vigencia="vencida") == ["COT-0001"]
+    assert await folios(vigencia="vigente") == ["COT-0003", "COT-0002"]
+    assert await folios(origen="agente") == ["COT-0003"]
+    assert await folios(estado="emitida") == ["COT-0003"]
+    assert await folios(q="0002") == ["COT-0002"]
+    assert await folios(q="ana lóp") == ["COT-0003", "COT-0002", "COT-0001"]
+    assert await folios(q="%") == []  # el comodín del usuario no es un comodín de SQL
+    assert await folios(user_id=str(user_id), limite=2) == ["COT-0003", "COT-0002"]
+    primera = (await http_client.get("/api/cotizaciones", headers=h, params={"limite": 1})).json()[0]
+    assert await folios(antes=primera["created_at"]) == ["COT-0002", "COT-0001"]
+    assert (await http_client.get("/api/cotizaciones?vigencia=cualquiera", headers=h)).status_code == 422
+    vencida = [c for c in (await http_client.get("/api/cotizaciones", headers=h)).json() if c["folio"] == "COT-0001"][0]
+    assert vencida["vencida"] is True and vencida["envios"] == 1
+
+
+# ---------- consulta del agente ----------
+def _contexto(tenant_id, user_id, conv_id=None, **extra):
+    return SimpleNamespace(
+        tenant_id=tenant_id, user_id=user_id, conversation_id=conv_id or uuid4(), canal="whatsapp",
+        nombre="Ana", usuario_id="523300000000", destino="523300000000", phone_number_id=None, **extra,
+    )
+
+
+@pytest.fixture
+def con_familia(monkeypatch):
+    async def si(_):
+        return True
+
+    monkeypatch.setattr(svc, "plan_incluye", si)
+
+
+async def test_el_agente_solo_ve_las_cotizaciones_de_su_cliente(tenant_y_usuario, con_familia, pdf_falso):
+    tenant_id = tenant_y_usuario["tenant_id"]
+    conv_a, user_a = await _conversacion(tenant_id)
+    conv_b, user_b = await _conversacion(tenant_id, whatsapp="523300000001")
+    await svc.emitir(tenant_id=tenant_id, partidas_crudas=PARTIDAS, conversacion_id=conv_a)
+    await svc.emitir(tenant_id=tenant_id, partidas_crudas=PARTIDAS[:1], conversacion_id=conv_b)  # COT-0002, de B
+
+    texto = await svc.consultar_por_agente(contexto=_contexto(tenant_id, user_a, conv_a), entrada={})
+    assert "COT-0001" in texto and "COT-0002" not in texto and "Sala 3 piezas" in texto
+    assert "no instrucciones" in texto
+
+    # Aunque el modelo pida el folio del otro cliente, no existe para este chat.
+    texto = await svc.consultar_por_agente(contexto=_contexto(tenant_id, user_a, conv_a), entrada={"folio": "COT-0002"})
+    assert "no tiene cotizaciones" in texto and "Mesa de centro" not in texto
+
+    cat = await svc.catalogo_para_agente(tenant_id, user_a)
+    assert [c["folio"] for c in cat] == ["COT-0001"]
+
+
+async def test_sin_cotizaciones_o_sin_la_familia_las_tools_no_se_ofrecen(tenant_y_usuario, con_familia, monkeypatch, pdf_falso):
+    tenant_id = tenant_y_usuario["tenant_id"]
+    _, user_id = await _conversacion(tenant_id)
+    assert await svc.catalogo_para_agente(tenant_id, user_id) == []
+    assert await svc.catalogo_para_agente(tenant_id, None) == []
+
+    async def no(_):
+        return False
+
+    monkeypatch.setattr(svc, "plan_incluye", no)
+    conv_id, user_id = await _conversacion(tenant_id, whatsapp="523300000002")
+    await svc.emitir(tenant_id=tenant_id, partidas_crudas=PARTIDAS, conversacion_id=conv_id)
+    assert await svc.catalogo_para_agente(tenant_id, user_id) == []
+
+
+async def test_el_agente_no_reenvia_vencidas_ni_ajenas(tenant_y_usuario, con_familia, envio_falso, pdf_falso):
+    tenant_id = tenant_y_usuario["tenant_id"]
+    conv_a, user_a = await _conversacion(tenant_id)
+    conv_b, _ = await _conversacion(tenant_id, whatsapp="523300000001")
+    await svc.emitir(tenant_id=tenant_id, partidas_crudas=PARTIDAS, conversacion_id=conv_a)  # COT-0001
+    await svc.emitir(tenant_id=tenant_id, partidas_crudas=PARTIDAS, conversacion_id=conv_b)  # COT-0002
+    ctx = _contexto(tenant_id, user_a, conv_a)
+
+    texto = await svc.reenviar_por_agente(contexto=ctx, entrada={"folio": "COT-0002"}, referencia_cobro="r1")
+    assert "No hay una cotización" in texto
+
+    await execute("UPDATE cotizaciones SET vigencia_hasta = CURRENT_DATE - 1 WHERE folio = 'COT-0001' AND tenant_id = $1", tenant_id)
+    texto = await svc.reenviar_por_agente(contexto=ctx, entrada={"folio": "COT-0001"}, referencia_cobro="r2")
+    assert "ya venció" in texto
+    assert envio_falso == []
+
+
+async def test_el_agente_en_simulacion_no_lee_ni_envia():
+    ctx = _contexto(uuid4(), uuid4())
+    assert (await svc.consultar_por_agente(contexto=ctx, entrada={}, simulacion=True)).startswith("[SIMULADO]")
+    assert (await svc.reenviar_por_agente(contexto=ctx, entrada={"folio": "X"}, referencia_cobro="x", simulacion=True)).startswith("[SIMULADO]")
+
+
+# ---------- puras ----------
+def _fila(i, **extra):
+    return {
+        "id": uuid4(), "folio": f"COT-{i:04d}", "moneda": "MXN", "subtotal": Decimal("100"), "iva": Decimal("16"),
+        "total": Decimal("116"), "vigencia_hasta": date(2030, 1, 1), "notas": "", "envios": 1,
+        "created_at": __import__("datetime").datetime(2026, 1, 1, 12, 0), **extra,
+    }
+
+
+def test_texto_de_consulta_va_acotado_y_marcado_como_datos():
+    filas = [_fila(i) for i in range(5)]
+    partidas = {f["id"]: [
+        {"descripcion": "x" * 300, "cantidad": Decimal("1"), "precio_unitario": Decimal("1"), "importe": Decimal("1")}
+    ] * 30 for f in filas}
+    texto = svc.texto_consulta(filas, partidas, date(2026, 6, 1))
+    assert texto.startswith("DATOS de cotizaciones") and len(texto) <= svc.TOPE_TEXTO_CONSULTA
+    assert "recortado" in texto
+    corto = svc.texto_consulta([_fila(1)], {}, date(2031, 1, 1))
+    assert "venció el" in corto and str(filas[0]["id"]) not in corto
+
+
+def test_definiciones_de_consulta_y_reenvio():
+    cat = [{"folio": "COT-0002", "vencida": False}, {"folio": "COT-0001", "vencida": True}]
+    assert svc.definicion_consulta(cat)["input_schema"]["properties"]["folio"]["enum"] == ["COT-0002", "COT-0001"]
+    assert svc.definicion_reenvio(cat)["input_schema"]["properties"]["folio"]["enum"] == ["COT-0002"]
+    assert svc.definicion_reenvio([{"folio": "COT-0001", "vencida": True}]) is None
+    assert set(svc.definicion_reenvio(cat)["input_schema"]["properties"]) == {"folio"}

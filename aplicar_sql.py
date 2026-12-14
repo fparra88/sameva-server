@@ -116,6 +116,9 @@ FUNCIONES = [
     # Instagram Direct vía NeuroAPI (sql/69). Sin ella, `instagram.connected`
     # deja la sesión completada pero el canal sin credenciales.
     ("set_instagram_neuroapi", "portal"),
+    # Cotizaciones en PDF (sql/82) y su historial de envíos (sql/83).
+    ("cotizaciones", "portal"),
+    ("cotizacion_envios", "portal"),
 ]
 
 
