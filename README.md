@@ -2361,3 +2361,104 @@ avisos de cita (`/api/gerencia/plantillas-whatsapp`, spec 004), que no se tocan.
 - Código: `services/neuroapi_plantillas.py`, `services/plantillas_reglas.py` (puras),
   `services/plantillas_tenant.py`, `routers/plantillas_whatsapp_tenant.py`; tests en
   `tests/test_plantillas_tenant.py`. Frontend: `/plantillas` y `/plantillas/nueva`.
+
+## Canal TikTok: comentarios (spec 002, `sql/85_tiktok.sql`)
+
+Un negocio vincula su cuenta de TikTok por NeuroAPI, ve sus videos y comentarios en el portal
+(`/portal/tiktok`) y el agente de IA contesta **comentarios públicos**. Los mensajes directos no
+están activos (la tarjeta de Canales muestra un aviso fijo mientras `TIKTOK_DMS_ACTIVOS` sea falso).
+Familia de plan **opcional** `tiktok`: nace desmarcada, gerencia la activa en `/gerencia/planes`.
+
+> **Estado: APAGADO.** `TIKTOK_CANAL_HABILITADO` sigue en `false`. No encenderlo en producción
+> hasta cerrar las puertas N1 y N2 (ver «Puertas abiertas») y registrar la decisión en la spec
+> (RF-31 CA3). Las claves solas no lo encienden.
+
+### Rutas
+
+Todas bajo `/api`, salvo el webhook sin JWT. Orden de comprobación en las rutas del portal
+(dependencias de FastAPI): rol 403 → familia 402 `modulo_desactivado` → canal 503
+`tiktok_no_configurado` → cuenta 409 `tiktok_sin_cuenta` → validación 422 / inexistente 404.
+Vendedor y proveedor no tienen acceso. El negocio y la cuenta salen siempre del usuario
+autenticado, nunca de la ruta, la query, el cuerpo ni una cabecera (los cuerpos rechazan campos extra).
+
+| Ruta | Rol | Notas |
+|---|---|---|
+| `GET /tiktok/estado` | negocio | Sin familia: `incluido_en_plan:false` y ningún dato. Nunca llama al proveedor |
+| `POST /tiktok/vincular` | owner/superadmin | Devuelve solo `{auth_url}`; 429 `demasiados_intentos` sin llamar al proveedor |
+| `POST /tiktok/confirmar` | owner/superadmin | Sin cuerpo ni query; el servidor consulta al proveedor |
+| `POST /tiktok/webhook/reintentar` | owner/superadmin | Idempotente |
+| `POST /tiktok/desconectar` | owner/superadmin | Exenta de familia y canal. **No borra datos** |
+| `PUT /tiktok/agente` | owner/superadmin | Interruptor del agente (queda registro en `tiktok_agente_cambios`) |
+| `POST /tiktok/agente/probar` | owner/superadmin | Simulación: no publica ni cobra; límite `TIKTOK_PRUEBAS_POR_MINUTO` por proceso |
+| `GET /tiktok/videos`, `GET /tiktok/videos/{video_id}/comentarios`, `GET /tiktok/comentarios/{comment_id}/respuestas` | negocio | Lecturas; con el proveedor caído y datos guardados responden `desactualizado:true` |
+| `POST /tiktok/comentarios/{comment_id}/responder`, `POST /tiktok/comentarios/{comment_id}/moderacion` | negocio (member incluido) | Respuesta del equipo: no cuesta créditos. Moderación: `ocultar`/`mostrar` |
+| `DELETE /tiktok/datos` | owner/superadmin | «Borrar datos de TikTok» (RF-32); 409 `tiktok_cuenta_activa` si hay cuenta activa. Exenta de familia y canal |
+| `POST /canales/tiktok/webhook` | firma HMAC | Único endpoint de TikTok sin JWT |
+
+### Variables (`.env.example` las documenta todas)
+
+- `NEUROAPI_TIKTOK_KEY` (scope `tiktok_api`) y `NEUROAPI_TIKTOK_WEBHOOK_SECRET` (secreto global del webhook): nunca se devuelven ni se loguean.
+- `TIKTOK_CANAL_HABILITADO` (C22): habilitación explícita, solo `true`/`false`. Con `true`, `settings.validate()` falla al arrancar si falta alguna clave o el selector de cuenta. Se lee al arrancar: cambiarla exige reiniciar el proceso.
+- `TIKTOK_SELECTOR_CUENTA` (`cabecera:<nombre>`, `consulta:<parámetro>` o `cuerpo:<campo>`; vacío = «no confirmado», esas llamadas no se envían) o, como modo degradado, `TIKTOK_UNA_CUENTA_POR_CLAVE=true` (una sola cuenta de TikTok en toda la plataforma).
+- `TIKTOK_PROXIES_CONFIANZA`: IP/CIDR de los proxies cuyo primer `X-Forwarded-For` se acepta para contar firmas inválidas. `TIKTOK_OPEN_ID_IGUAL_ACCOUNT_ID` (apagada: no se evalúa «comentario propio»), `TIKTOK_DMS_ACTIVOS`, `TIKTOK_RESPONDER_A_RESPUESTAS`.
+- Constantes numéricas C1–C26 (`TIKTOK_SESION_MINUTOS`, `TIKTOK_WEBHOOK_MAX_BYTES`, `TIKTOK_RESPUESTA_MAX_CARACTERES`, topes por hora, retención, etc.): enteros ≥ 1; `TIKTOK_PUBLICACION_REINTENTO_SEGUNDOS` debe ser mayor que `TIKTOK_TIMEOUT_SEGUNDOS`.
+
+### Registrar el webhook y rotar el secreto
+
+1. Poner `NEUROAPI_TIKTOK_WEBHOOK_SECRET` en el entorno y que `BASE_URL_BACKEND` apunte a la URL pública del API.
+2. No hay paso manual por negocio: al confirmar la vinculación el servidor consulta `listar_webhooks()` y, si la cuenta no tiene ya uno con la URL propia, registra `POST {BASE_URL_BACKEND}/api/canales/tiktok/webhook` con el secreto global. Si falla, la cuenta queda en `requiere_atencion` con motivo `webhook_no_registrado` y alerta `tiktok_cuenta_atencion`; el botón «Reintentar registro» (`POST /tiktok/webhook/reintentar`) lo resuelve.
+3. **Rotar el secreto global**: cambiar `NEUROAPI_TIKTOK_WEBHOOK_SECRET` y reiniciar; después, **reintentar el registro en cada cuenta vinculada** (el secreto vive en el proveedor por webhook). Mientras tanto las entregas firmadas con el secreto viejo dan 401 (cuentan contra el límite suave por IP, nunca bloquean firmas válidas). Hoy no existe un secreto anterior aceptado en paralelo.
+4. El webhook de Connect (`canales_neuroapi_webhook`) ignora cualquier evento `tiktok.*`.
+
+Orden del webhook: canal disponible (503) → tamaño ≤ `TIKTOK_WEBHOOK_MAX_BYTES` leído por flujo con tope (413) → firma HMAC-SHA256 de los bytes crudos en `X-NeuroAPI-Signature` (hex, con o sin `sha256=`) → solo si la firma falla, límite por IP (429) → `procesar_entrega` en una transacción (deduplica por id de entrega, serializa por cuenta, cuenta la ráfaga, guarda el comentario y crea la decisión) → `{"recibido": true}` sin esperar al agente. Un fallo interno responde 503 y el id queda libre para el reintento del proveedor.
+
+### Qué se guarda y cuándo se borra
+
+- Tablas: `tiktok_cuentas`, `tiktok_sesiones` (vinculación de un solo uso con caducidad `TIKTOK_SESION_MINUTOS`), `tiktok_videos`, `tiktok_comentarios`, `tiktok_respuestas`, `tiktok_decisiones` (máquina de estados del agente), `tiktok_entregas` (ids de entrega y conteo de ráfaga), `tiktok_agente_cambios`, `tiktok_borrados` (constancia con solo conteos), `tiktok_401_eventos` y `tiktok_plataforma_estado` (clave de plataforma). Todas con `tenant_id` salvo `tiktok_plataforma_estado`, que es una fila única (`id = 1`) sin `tenant_id`; las del almacén, con cuenta.
+- Se guarda texto de terceros (comentarios, truncado a `TIKTOK_COMENTARIO_MAX_CARACTERES_GUARDADOS`), nombre visible del autor y ids. No se guardan avatares ni se registra texto, nombre ni `open_id` en los logs.
+- **Retención**: cada noche a las 04:30 UTC (`job_retencion`, siempre registrado) se borran comentarios con más de `TIKTOK_RETENCION_COMENTARIOS_DIAS` (180; respuestas y decisiones por cascada) y entregas con más de `TIKTOK_RETENCION_ENTREGAS_DIAS` (7); también eventos de 401 de más de 24 h. No toca videos, cuentas ni sesiones.
+- **Desconectar** no borra nada. **Borrar datos de TikTok** (solo sin cuenta activa) elimina respuestas, decisiones, comentarios, entregas, videos y sesiones del negocio y deja una fila de conteos en `tiktok_borrados`. Las cuentas desconectadas se conservan.
+
+### Agente, créditos y barrido
+
+- `services/agente/comentarios.py`: llamada al modelo **sin `tools`**, con reglas propias de canal público y el prompt del negocio; el comentario y el título van escapados como datos. La salida se valida antes de cobrar.
+- Cobro de 1 crédito con clave `comentario:{comment_id}` (idempotente); topes por hora por video y por negocio con reserva atómica; el tope mensual de llamadas de IA se comparte con los demás canales (aviso al dueño una vez por ciclo, sin aviso público).
+- Estados de la decisión: `pendiente → en_curso → cobrada → publicada`, o `omitido`/`fallido` con motivo; una decisión cobrada nunca queda `omitido`.
+- Jobs (`jobs/tiktok_background.py`, registrados en `alertas_background.iniciar_scheduler`): `job_retencion` siempre; `job_barrido` (cada `TIKTOK_BARRIDO_SEGUNDOS`) **solo con `TIKTOK_CANAL_HABILITADO=true`**. Con el canal apagado las decisiones en vuelo quedan paradas.
+- Alertas: `tiktok_cuenta_atencion` (negocio, categoría de correo `canales`, una vez por cada paso a «requiere atención») y `tiktok_clave_plataforma` (plataforma, panel Salud de gerencia).
+- Tiempo real: `tiktok_comentario_nuevo` y `tiktok_comentario_actualizado`, solo con `{video_id, comment_id}`.
+
+### Cómo probar
+
+Sin red y sin NeuroAPI: `tests/doubles_tiktok.py` define `ClienteTikTokFalso` (implementa el protocolo `ClienteTikTok` en memoria, registra llamadas y permite programar respuestas y errores por método) y la fixture `cliente_tiktok` de `tests/conftest.py` lo instala como `tiktok_cliente.obtener_cliente()`. `entrega_firmada` construye cuerpo y cabecera firmados del webhook. Los tests de BD usan el pool real (`DATABASE_URL`).
+
+```bash
+./venv/Scripts/python.exe -m pytest tests -k tiktok -v      # desde backend/
+cd ../frontend && npm test -- src/portal/tiktok src/portal/canales src/lib/alertas.test.ts
+```
+
+Aplicar la migración: `python aplicar_sql.py sql/85_tiktok.sql` (`--revisar` comprueba las tablas).
+
+### Puertas abiertas (el canal sigue apagado)
+
+| Puerta | Qué falta | Acción que la cierra |
+|---|---|---|
+| **N1** | NeuroAPI no documenta cómo obtiene el servidor el `account_id` tras el OAuth: `ClienteHttp.consultar_autorizacion` lanza `MecanismoNoConfirmado` | Implementar ese método, invertir `test_n1_pendiente_de_confirmar` y añadir tests de contrato (RF-4 CA2/CA10) |
+| **N2** | Valor real del selector de cuenta (`TIKTOK_SELECTOR_CUENTA`, o `TIKTOK_UNA_CUENTA_POR_CLAVE` confirmado) y si las respuestas exponen la cuenta dueña | Poner el valor en el entorno; si el proveedor expone la cuenta dueña, añadir la comparación de NF17 CA4; solo si N2 lo confirma, enviar `account_id` a `/auth-url` (RF-3 CA9) |
+| **N3** | Formato real de la firma del webhook (prefijo/base64) | Verificar con una entrega real y ajustar `tiktok_reglas.firma_valida` |
+| **N6** | Orden, estado «oculto» y límites reales (largo de respuesta, página de videos, responder a respuestas) | Verificar y ajustar `TIKTOK_RESPUESTA_MAX_CARACTERES`, `TIKTOK_VIDEOS_POR_PAGINA`, `TIKTOK_RESPONDER_A_RESPUESTAS` |
+| **N7** | Si el `open_id` del autor equivale al `account_id` | Confirmar y poner `TIKTOK_OPEN_ID_IGUAL_ACCOUNT_ID=true`; el paso opcional que acota R4 queda bloqueado por esto |
+| **N8** | Distinguir 403 por recurso de 401/403 por cuenta revocada, y 401 de cuenta vs clave | Ajustar `clasificar_http` y `TIKTOK_403_VIDEOS_PARA_REVOCADA` |
+| (N4) | No bloquea: no se envía `webhook_secret` al registrar | — |
+
+Al cerrar N1 y N2, registrar la decisión en la spec (RF-31 CA3) y solo entonces encender `TIKTOK_CANAL_HABILITADO` en el entorno que corresponda.
+
+### Pendiente de ejecutar en despliegue (A13, IP real detrás del proxy)
+
+El backend corre sin `--proxy-headers`; sin configurar, todas las firmas inválidas comparten la IP del proxy (el 429 llega antes; una firma válida nunca se bloquea). En el entorno desplegado:
+
+1. Averiguar el CIDR del balanceador/proxy y ponerlo en `TIKTOK_PROXIES_CONFIANZA`.
+2. Enviar una entrega con firma inválida desde fuera de la red: `curl -i -X POST https://<api>/api/canales/tiktok/webhook -H "X-Forwarded-For: 203.0.113.9" -H "X-NeuroAPI-Signature: 0" -d '{}'` y repetirla desde dentro de la red.
+3. Comprobar en el log («Webhook de TikTok con firma ausente o inválida») que la IP contada cambia a `203.0.113.9` solo en el caso de dentro. Anotar el resultado en `specs/002-canal-tiktok/`.
+
+Requiere el canal disponible (si no, el webhook responde 503 antes de comprobar la firma): hacerlo en un entorno de pruebas con claves de prueba, no en producción.

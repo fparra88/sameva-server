@@ -177,6 +177,11 @@ async def _consumo_previo(tenant_id: UUID, referencia: str) -> ResultadoConsumo 
     )
 
 
+async def existe_cobro(tenant_id: UUID, referencia: str) -> bool:
+    """¿El libro ya tiene un gasto de este negocio con esa referencia? (idempotencia, spec 002 RF-20 CA11)."""
+    return await _consumo_previo(tenant_id, referencia) is not None
+
+
 async def saldo_total(tenant_id: UUID) -> Decimal:
     """Créditos gastables ahora: plan vigente + comprados."""
     fila = await fetch_one(

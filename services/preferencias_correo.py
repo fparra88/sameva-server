@@ -66,7 +66,7 @@ CATEGORIAS: tuple[Categoria, ...] = (
         CANALES,
         "Canales y configuración",
         "Números de WhatsApp pausados, configuración incompleta, límite de llamadas de IA, "
-        "base de datos conectada y otros avisos del sistema.",
+        "base de datos conectada, cuenta de TikTok que requiere atención y otros avisos del sistema.",
         ROLES_NEGOCIO,
     ),
     Categoria(
@@ -110,6 +110,7 @@ _TIPOS_POR_CATEGORIA: dict[str, tuple[str, ...]] = {
         "avisos_cita_plantilla_inutilizable",
         "db_externa_error",
         "limite_llamadas_ia",
+        "tiktok_cuenta_atencion",
     ),
 }
 

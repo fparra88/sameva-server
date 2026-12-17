@@ -131,6 +131,12 @@ async def webhook(request: Request) -> dict[str, bool]:
     fuentes = _fuentes(evento)
     tipo_evento = str(_campo(fuentes, "event", "type") or "").strip().lower()
 
+    # Los eventos de TikTok tienen su propio webhook (/api/canales/tiktok/webhook,
+    # su propio secreto): aquí no se procesan ni llegan a la mensajería (spec 002).
+    if tipo_evento.startswith("tiktok."):
+        log.info("Evento tiktok.* ignorado en el webhook de Connect (tipo_len=%d)", len(tipo_evento))
+        return {"recibido": True}
+
     # Enrutado por `object`: un DM de Instagram Direct no trae phone_number_id
     # y su tenant sale de la cuenta receptora. `whatsapp_business_account` (y
     # lo que no traiga `object`) sigue el camino de siempre.

@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StrictBool, field_validator, model_validator
 
 from services.limites_agente import HISTORIAL_MAX, HISTORIAL_MIN, MODELOS_AGENTE, ordenar_modelos
 from services.politica_password import MAXIMO as PASSWORD_MAX
@@ -1647,6 +1647,9 @@ class TipoAlerta(str, Enum):
     # Spec 007: avisos de cita con plantillas del negocio (sql/65).
     avisos_cita_oferta_rechazada = "avisos_cita_oferta_rechazada"
     avisos_cita_plantilla_inutilizable = "avisos_cita_plantilla_inutilizable"
+    # Avisos de bases externas (sql/75, nunca estuvo en el enum) y spec 002: canal TikTok (sql/85).
+    db_externa_error = "db_externa_error"
+    tiktok_cuenta_atencion = "tiktok_cuenta_atencion"
 
 class AlertaOut(BaseModel):
     id: UUID
@@ -2571,7 +2574,7 @@ def _validar_modelos_plan(v: list[str] | None) -> list[str] | None:
 
 _FAMILIAS_PLAN = (
     "calendario", "sql_lectura", "http", "google_sheets", "google_docs", "db_externa", "multimedia", "archivos",
-    "cotizaciones",
+    "cotizaciones", "tiktok",
 )
 
 
@@ -3783,3 +3786,53 @@ class CotizacionDetalleOut(CotizacionOut):
 class CotizacionEnviadaOut(BaseModel):
     cotizacion: CotizacionOut
     mensaje: MensajeOut
+
+
+# ============================================================
+# TikTok (spec 002). Entradas con `extra="forbid"`: un `account_id`, `tenant_id`
+# o dirección de retorno que mande el cliente da 422 sin efecto (NF17 CA2, RF-3 CA1).
+# ============================================================
+class TikTokSinCuerpo(BaseModel):
+    """Cuerpo opcional de las acciones que no reciben nada: cualquier campo es un 422."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class TikTokAgenteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    activo: StrictBool
+
+
+class TikTokResponderIn(BaseModel):
+    """Respuesta del equipo a un comentario. El texto se valida en el servicio (422 con código propio)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    video_id: str = Field(min_length=1, max_length=256)
+    texto: str
+
+
+class TikTokModerarIn(BaseModel):
+    """Ocultar o mostrar un comentario: cualquier otra acción es 422 (RF-16 CA1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    video_id: str = Field(min_length=1, max_length=256)
+    accion: Literal["ocultar", "mostrar"]
+
+
+class TikTokProbarIn(BaseModel):
+    """«Probar agente» de TikTok: un comentario de ejemplo de hasta 500 caracteres (RF-23 CA7)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    texto: str = Field(min_length=1, max_length=500)
+    titulo_video: Optional[str] = Field(default=None, max_length=300)
+
+    @field_validator("texto")
+    @classmethod
+    def _texto_no_vacio(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("El comentario de ejemplo no puede estar vacío")
+        return v

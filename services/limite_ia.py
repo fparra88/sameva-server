@@ -8,6 +8,7 @@ mensajes: solo IDs y contadores.
 """
 
 import logging
+from typing import Optional
 from uuid import UUID
 
 from services.uso_ia import UsoIA
@@ -22,13 +23,23 @@ _MENSAJE = (
     "Tus clientes reciben un aviso de que un asesor los contactará. "
     "Sube de plan para reactivarlo."
 )
+# Texto cuando el tope lo alcanza un comentario de TikTok (spec 002, RF-21 CA3):
+# ahí no hay chat ni «asesor que contactará», así que no se reutiliza _MENSAJE.
+MENSAJE_TIKTOK = (
+    "Tu plan alcanzó el tope de llamadas de IA de este ciclo: el agente dejó de responder, "
+    "también los comentarios de TikTok, hasta que se renueve o cambies de plan"
+)
 
 
-async def avisar_owner_una_vez(tenant_id: UUID, uso: UsoIA) -> bool:
+async def avisar_owner_una_vez(tenant_id: UUID, uso: UsoIA, *, canal: Optional[str] = None) -> bool:
     """
     Avisa a owner/superadmin una sola vez por ciclo. Devuelve True si emitió el
     aviso ahora, False si ya existía para ese ciclo o si no hay tope/ciclo.
     Nunca lanza: avisar no debe romper la respuesta al cliente final.
+
+    `canal='tiktok'` solo cambia el texto y añade `canal` a los datos (nunca
+    contenido ni nombres); el dedupe por ciclo es el mismo y se comparte con los
+    demás canales (spec 002, RF-21 CA3).
     """
     if uso.limite is None or uso.ciclo_fin is None:
         return False
@@ -56,16 +67,19 @@ async def avisar_owner_una_vez(tenant_id: UUID, uso: UsoIA) -> bool:
 
             from realtime import avisar_gerencia
 
+            datos = {
+                "ciclo_fin": ciclo_fin,
+                "usadas": uso.usadas,
+                "limite": uso.limite,
+            }
+            if canal == "tiktok":
+                datos["canal"] = "tiktok"
             await avisar_gerencia(
                 tenant_id,
                 TIPO_ALERTA,
                 _TITULO,
-                _MENSAJE,
-                {
-                    "ciclo_fin": ciclo_fin,
-                    "usadas": uso.usadas,
-                    "limite": uso.limite,
-                },
+                MENSAJE_TIKTOK if canal == "tiktok" else _MENSAJE,
+                datos,
             )
             return True
     except Exception:  # noqa: BLE001

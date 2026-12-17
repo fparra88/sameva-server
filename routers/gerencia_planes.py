@@ -166,8 +166,9 @@ async def familias_herramientas():
     # db_externa y multimedia son opcionales: no entran en `_FAMILIAS_BASE` (que
     # traduce los flags viejos a lista) para que ningún plan las reciba sin que
     # gerencia las marque. multimedia tampoco cuenta para `herramientas_activo`
-    # (no es una herramienta): por eso no está en `_OTRAS_FAMILIAS`.
-    return {"familias": list(_FAMILIAS_BASE) + ["db_externa", "multimedia", "archivos", "cotizaciones"]}
+    # (no es una herramienta): por eso no está en `_OTRAS_FAMILIAS`. `tiktok` (spec 002)
+    # tampoco: es un canal, no una herramienta.
+    return {"familias": list(_FAMILIAS_BASE) + ["db_externa", "multimedia", "archivos", "cotizaciones", "tiktok"]}
 
 
 @router.post("", response_model=PlanGerenciaOut, status_code=status.HTTP_201_CREATED)

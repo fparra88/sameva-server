@@ -543,3 +543,26 @@ async def emitir_datos(
         await sio.emit("datos_actualizados", {"recurso": recurso}, room=salas)
     except Exception:  # pragma: no cover - el aviso es best-effort
         logger.exception("No se pudo emitir datos_actualizados (%s)", recurso)
+
+
+async def emitir_tiktok(
+    tenant_id: UUID,
+    evento: str,
+    video_id: str,
+    comment_id: str,
+) -> None:
+    """
+    Aviso en vivo del canal TikTok (`tiktok_comentario_nuevo` o
+    `tiktok_comentario_actualizado`) a la sala del negocio dueño de la cuenta:
+    la reciben owner, superadmin y member; vendedor y proveedor no están en ella.
+    La carga lleva solo ids: nunca texto, nombre ni `open_id` del autor (RF-11
+    CA2). Nunca lanza: un fallo de emisión no afecta a quien lo dispara.
+    """
+    try:
+        await sio.emit(
+            evento,
+            {"video_id": video_id, "comment_id": comment_id},
+            room=_sala(tenant_id),
+        )
+    except Exception:  # pragma: no cover - el aviso es best-effort
+        logger.exception("No se pudo emitir %s (tenant=%s)", evento, tenant_id)

@@ -66,6 +66,8 @@ from routers import (
     planes_publicos,
     reportes,
     tareas,
+    tiktok,
+    tiktok_webhook,
     vendedores,
     visitas,
 )
@@ -135,6 +137,10 @@ app.include_router(cotizaciones.router, prefix="/api")
 # Sin JWT: lo descargan NeuroAPI/Meta con un token aleatorio (routers/media.py).
 app.include_router(media.router, prefix="/api")
 app.include_router(herramientas.router, prefix="/api")
+# Canal TikTok (spec 002): estado, vinculación, interruptor, desconexión y borrado.
+app.include_router(tiktok.router, prefix="/api")
+# Webhook propio de TikTok: sin JWT, autenticado por la firma HMAC de NeuroAPI.
+app.include_router(tiktok_webhook.router, prefix="/api")
 
 # Módulo de gestión de vendedores (embudo de chat). Son cuatro routers y no
 # uno porque las rutas cuelgan de cuatro raíces distintas.

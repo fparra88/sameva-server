@@ -115,3 +115,39 @@ async def test_aislado_por_tenant(tenant_y_usuario):
         assert len(await _alertas(otro)) == 0
     finally:
         await execute("DELETE FROM tenants WHERE id = $1", otro)
+
+
+# ------------------------------------------------------------ canal TikTok (spec 002, RF-21 CA3)
+async def test_alerta_de_tiktok_lleva_su_texto_y_el_canal_sin_contenido(tenant_y_usuario):
+    t = tenant_y_usuario["tenant_id"]
+    fin = datetime(2030, 5, 1, tzinfo=timezone.utc)
+
+    assert await limite_ia.avisar_owner_una_vez(t, _uso(fin), canal="tiktok") is True
+
+    (alerta,) = await _alertas(t)
+    assert alerta["datos"] == {"ciclo_fin": fin.isoformat(), "usadas": 100, "limite": 100, "canal": "tiktok"}
+    fila = await fetch_all("SELECT titulo, mensaje FROM alertas WHERE tenant_id = $1 AND tipo = 'limite_llamadas_ia'", t)
+    assert fila[0]["mensaje"] == limite_ia.MENSAJE_TIKTOK
+    assert fila[0]["mensaje"] == (
+        "Tu plan alcanzó el tope de llamadas de IA de este ciclo: el agente dejó de responder, "
+        "también los comentarios de TikTok, hasta que se renueve o cambies de plan"
+    )
+
+
+async def test_la_alerta_se_comparte_entre_canales_en_ambos_sentidos(tenant_y_usuario):
+    t = tenant_y_usuario["tenant_id"]
+    fin = datetime(2030, 6, 1, tzinfo=timezone.utc)
+    assert await limite_ia.avisar_owner_una_vez(t, _uso(fin), canal="tiktok") is True
+    assert await limite_ia.avisar_owner_una_vez(t, _uso(fin)) is False
+    assert await limite_ia.avisar_owner_una_vez(t, _uso(fin), canal="tiktok") is False
+    assert len(await _alertas(t)) == 1
+
+
+async def test_sin_canal_la_alerta_conserva_texto_y_datos_de_siempre(tenant_y_usuario):
+    t = tenant_y_usuario["tenant_id"]
+    fin = datetime(2030, 7, 1, tzinfo=timezone.utc)
+    await limite_ia.avisar_owner_una_vez(t, _uso(fin))
+    (alerta,) = await _alertas(t)
+    assert "canal" not in alerta["datos"]
+    fila = await fetch_all("SELECT mensaje FROM alertas WHERE tenant_id = $1 AND tipo = 'limite_llamadas_ia'", t)
+    assert fila[0]["mensaje"] == limite_ia._MENSAJE

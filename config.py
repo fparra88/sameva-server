@@ -1,5 +1,6 @@
 """Configuración central. Todo se lee de variables de entorno."""
 
+import ipaddress
 import logging
 import os
 import re
@@ -10,6 +11,22 @@ from dotenv import load_dotenv
 # uvicorn no carga .env por su cuenta; sin esto, arrancar con
 # `uvicorn main:app` nunca ve las variables aunque el archivo exista.
 load_dotenv()
+
+
+def _bool_estricto(nombre: str) -> bool | str:
+    """
+    Booleana estricta: acepta `true`/`false` (sin importar mayúsculas) y vacío o
+    ausente (= falso). Cualquier otro texto se conserva como `str` para que
+    `Settings.validate()` lo rechace: un valor raro nunca se lee como falso en silencio.
+    """
+    crudo = os.getenv(nombre, "").strip()
+    texto = crudo.lower()
+    if texto in ("", "false"):
+        return False
+    if texto == "true":
+        return True
+    return crudo
+
 
 class Settings:
     # ---- Base de datos ----
@@ -191,6 +208,53 @@ class Settings:
     ARCHIVOS_ENLACE_MINUTOS: int = int(os.getenv("ARCHIVOS_ENLACE_MINUTOS", "30"))
     # Tope de envíos de archivo del agente por respuesta.
     ARCHIVOS_MAX_POR_TURNO: int = int(os.getenv("ARCHIVOS_MAX_POR_TURNO", "5"))
+
+    # ---- Canal TikTok (comentarios), spec 002 ----
+    # Las claves nunca se devuelven por endpoint ni se escriben en logs. El canal
+    # nace apagado: TIKTOK_CANAL_HABILITADO (C22) es la habilitación explícita;
+    # las claves solas no lo encienden. No ponerla en true en producción hasta
+    # cerrar N1 y N2 de la spec.
+    NEUROAPI_TIKTOK_KEY: str = os.getenv("NEUROAPI_TIKTOK_KEY", "").strip()
+    NEUROAPI_TIKTOK_WEBHOOK_SECRET: str = os.getenv("NEUROAPI_TIKTOK_WEBHOOK_SECRET", "").strip()
+    TIKTOK_CANAL_HABILITADO: bool = _bool_estricto("TIKTOK_CANAL_HABILITADO")  # C22
+    TIKTOK_DMS_ACTIVOS: bool = _bool_estricto("TIKTOK_DMS_ACTIVOS")  # C16
+    TIKTOK_RESPONDER_A_RESPUESTAS: bool = _bool_estricto("TIKTOK_RESPONDER_A_RESPUESTAS")  # C17
+    # Cómo se elige la cuenta en las cinco rutas: cabecera:<nombre>, consulta:<parámetro>
+    # o cuerpo:<campo>. Vacío = «no confirmado»: esas llamadas no se envían.
+    TIKTOK_SELECTOR_CUENTA: str = os.getenv("TIKTOK_SELECTOR_CUENTA", "").strip()
+    # Modo degradado sin selector: una sola cuenta en toda la plataforma.
+    TIKTOK_UNA_CUENTA_POR_CLAVE: bool = _bool_estricto("TIKTOK_UNA_CUENTA_POR_CLAVE")
+    # IP o CIDR (separados por comas) de los proxies que pueden poner X-Forwarded-For.
+    TIKTOK_PROXIES_CONFIANZA: str = os.getenv("TIKTOK_PROXIES_CONFIANZA", "").strip()
+    # Mientras sea falso no se evalúa `comentario_propio` (open_id vs account_id, N7).
+    TIKTOK_OPEN_ID_IGUAL_ACCOUNT_ID: bool = _bool_estricto("TIKTOK_OPEN_ID_IGUAL_ACCOUNT_ID")
+    TIKTOK_SESION_MINUTOS: int = int(os.getenv("TIKTOK_SESION_MINUTOS", "15"))  # C1
+    TIKTOK_TIMEOUT_SEGUNDOS: int = int(os.getenv("TIKTOK_TIMEOUT_SEGUNDOS", "15"))  # C2
+    TIKTOK_WEBHOOK_MAX_BYTES: int = int(os.getenv("TIKTOK_WEBHOOK_MAX_BYTES", "65536"))  # C3
+    TIKTOK_WEBHOOK_MAX_FIRMAS_INVALIDAS_MINUTO_IP: int = int(
+        os.getenv("TIKTOK_WEBHOOK_MAX_FIRMAS_INVALIDAS_MINUTO_IP", "120")
+    )  # C4
+    TIKTOK_RESPUESTA_MAX_CARACTERES: int = int(os.getenv("TIKTOK_RESPUESTA_MAX_CARACTERES", "150"))  # C5
+    TIKTOK_AGENTE_MAX_POR_VIDEO_HORA: int = int(os.getenv("TIKTOK_AGENTE_MAX_POR_VIDEO_HORA", "20"))  # C6
+    TIKTOK_AGENTE_MAX_POR_NEGOCIO_HORA: int = int(os.getenv("TIKTOK_AGENTE_MAX_POR_NEGOCIO_HORA", "60"))  # C7
+    TIKTOK_AGENTE_MAX_ANTIGUEDAD_HORAS: int = int(os.getenv("TIKTOK_AGENTE_MAX_ANTIGUEDAD_HORAS", "24"))  # C8
+    TIKTOK_FALLAS_PARA_ATENCION: int = int(os.getenv("TIKTOK_FALLAS_PARA_ATENCION", "5"))  # C9
+    TIKTOK_VENTANA_FALLAS_MINUTOS: int = int(os.getenv("TIKTOK_VENTANA_FALLAS_MINUTOS", "30"))  # C10
+    TIKTOK_RETENCION_COMENTARIOS_DIAS: int = int(os.getenv("TIKTOK_RETENCION_COMENTARIOS_DIAS", "180"))  # C11
+    TIKTOK_RETENCION_ENTREGAS_DIAS: int = int(os.getenv("TIKTOK_RETENCION_ENTREGAS_DIAS", "7"))  # C12
+    TIKTOK_VIDEOS_POR_PAGINA: int = int(os.getenv("TIKTOK_VIDEOS_POR_PAGINA", "20"))  # C13
+    TIKTOK_AGENTE_REINTENTOS: int = int(os.getenv("TIKTOK_AGENTE_REINTENTOS", "2"))  # C14
+    TIKTOK_AGENTE_ESPERA_BARRIDO_MINUTOS: int = int(os.getenv("TIKTOK_AGENTE_ESPERA_BARRIDO_MINUTOS", "3"))  # C15
+    TIKTOK_COMENTARIO_MAX_CARACTERES_GUARDADOS: int = int(
+        os.getenv("TIKTOK_COMENTARIO_MAX_CARACTERES_GUARDADOS", "2000")
+    )  # C18
+    TIKTOK_PRUEBAS_POR_MINUTO: int = int(os.getenv("TIKTOK_PRUEBAS_POR_MINUTO", "10"))  # C19
+    TIKTOK_WEBHOOK_MAX_POR_MINUTO_CUENTA: int = int(os.getenv("TIKTOK_WEBHOOK_MAX_POR_MINUTO_CUENTA", "600"))  # C20
+    TIKTOK_403_VIDEOS_PARA_REVOCADA: int = int(os.getenv("TIKTOK_403_VIDEOS_PARA_REVOCADA", "2"))  # C21
+    TIKTOK_PUBLICACION_REINTENTO_SEGUNDOS: int = int(os.getenv("TIKTOK_PUBLICACION_REINTENTO_SEGUNDOS", "120"))  # C23
+    TIKTOK_BARRIDO_SEGUNDOS: int = int(os.getenv("TIKTOK_BARRIDO_SEGUNDOS", "60"))  # C24
+    TIKTOK_401_VENTANA_MINUTOS: int = int(os.getenv("TIKTOK_401_VENTANA_MINUTOS", "10"))  # C25
+    TIKTOK_401_NEGOCIOS_PARA_PLATAFORMA: int = int(os.getenv("TIKTOK_401_NEGOCIOS_PARA_PLATAFORMA", "2"))  # C26
 
     # ---- Agente multimedia (services/agente/multimedia.py, medios.py) ----
     # Se enciende por plan (familia opcional `multimedia`, sql/77); estos son
@@ -673,6 +737,79 @@ class Settings:
         """Sin client_id no se puede validar la audiencia del ID token."""
         return bool(self.GOOGLE_CLIENT_ID)
 
+    @property
+    def tiktok_configurado(self) -> bool:
+        """Hay clave del proveedor y secreto del webhook (no dice si el canal está encendido)."""
+        return bool(self.NEUROAPI_TIKTOK_KEY and self.NEUROAPI_TIKTOK_WEBHOOK_SECRET)
+
+    @property
+    def tiktok_selector_ok(self) -> bool:
+        """Hay selector de cuenta confirmado o se usa el modo de una cuenta por clave."""
+        return bool(self.TIKTOK_SELECTOR_CUENTA) or self.TIKTOK_UNA_CUENTA_POR_CLAVE is True
+
+    @property
+    def tiktok_disponible(self) -> bool:
+        """Todo lo que usa el proveedor y el webhook de TikTok se decide con esto (RF-2 CA6, RF-31)."""
+        return (
+            self.tiktok_configurado
+            and self.TIKTOK_CANAL_HABILITADO is True
+            and self.tiktok_selector_ok
+        )
+
+    def _validar_tiktok(self) -> None:
+        """Reglas de arranque del canal TikTok (spec 002). Nunca incluye valores de secretos."""
+        enteros = (
+            "TIKTOK_SESION_MINUTOS", "TIKTOK_TIMEOUT_SEGUNDOS", "TIKTOK_WEBHOOK_MAX_BYTES",
+            "TIKTOK_WEBHOOK_MAX_FIRMAS_INVALIDAS_MINUTO_IP", "TIKTOK_RESPUESTA_MAX_CARACTERES",
+            "TIKTOK_AGENTE_MAX_POR_VIDEO_HORA", "TIKTOK_AGENTE_MAX_POR_NEGOCIO_HORA",
+            "TIKTOK_AGENTE_MAX_ANTIGUEDAD_HORAS", "TIKTOK_FALLAS_PARA_ATENCION",
+            "TIKTOK_VENTANA_FALLAS_MINUTOS", "TIKTOK_RETENCION_COMENTARIOS_DIAS",
+            "TIKTOK_RETENCION_ENTREGAS_DIAS", "TIKTOK_VIDEOS_POR_PAGINA", "TIKTOK_AGENTE_REINTENTOS",
+            "TIKTOK_AGENTE_ESPERA_BARRIDO_MINUTOS", "TIKTOK_COMENTARIO_MAX_CARACTERES_GUARDADOS",
+            "TIKTOK_PRUEBAS_POR_MINUTO", "TIKTOK_WEBHOOK_MAX_POR_MINUTO_CUENTA",
+            "TIKTOK_403_VIDEOS_PARA_REVOCADA", "TIKTOK_PUBLICACION_REINTENTO_SEGUNDOS",
+            "TIKTOK_BARRIDO_SEGUNDOS", "TIKTOK_401_VENTANA_MINUTOS", "TIKTOK_401_NEGOCIOS_PARA_PLATAFORMA",
+        )
+        for nombre in enteros:
+            if getattr(self, nombre) < 1:
+                raise RuntimeError(f"{nombre} debe ser un entero mayor o igual que 1")
+        if self.TIKTOK_PUBLICACION_REINTENTO_SEGUNDOS <= self.TIKTOK_TIMEOUT_SEGUNDOS:
+            raise RuntimeError(
+                "TIKTOK_PUBLICACION_REINTENTO_SEGUNDOS debe ser mayor que TIKTOK_TIMEOUT_SEGUNDOS"
+            )
+        for nombre in (
+            "TIKTOK_CANAL_HABILITADO", "TIKTOK_DMS_ACTIVOS", "TIKTOK_RESPONDER_A_RESPUESTAS",
+            "TIKTOK_UNA_CUENTA_POR_CLAVE", "TIKTOK_OPEN_ID_IGUAL_ACCOUNT_ID",
+        ):
+            if not isinstance(getattr(self, nombre), bool):
+                raise RuntimeError(f"{nombre} debe ser true o false")
+        for item in self.TIKTOK_PROXIES_CONFIANZA.split(","):
+            item = item.strip()
+            if not item:
+                continue
+            try:
+                ipaddress.ip_network(item, strict=False)
+            except ValueError:
+                raise RuntimeError(
+                    "TIKTOK_PROXIES_CONFIANZA tiene una entrada que no es IP ni CIDR"
+                ) from None
+        if self.TIKTOK_CANAL_HABILITADO and not (self.tiktok_configurado and self.tiktok_selector_ok):
+            raise RuntimeError(
+                "TIKTOK_CANAL_HABILITADO está encendida pero falta NEUROAPI_TIKTOK_KEY, "
+                "NEUROAPI_TIKTOK_WEBHOOK_SECRET o el selector de cuenta "
+                "(TIKTOK_SELECTOR_CUENTA o TIKTOK_UNA_CUENTA_POR_CLAVE)"
+            )
+        log_tiktok = logging.getLogger("operativai.config")
+        if not self.NEUROAPI_TIKTOK_KEY:
+            log_tiktok.warning(
+                "NEUROAPI_TIKTOK_KEY sin configurar: el canal de TikTok queda apagado (503)."
+            )
+        if not self.NEUROAPI_TIKTOK_WEBHOOK_SECRET:
+            log_tiktok.warning(
+                "NEUROAPI_TIKTOK_WEBHOOK_SECRET sin configurar: el webhook de TikTok "
+                "va a responder 503 y el canal queda apagado."
+            )
+
     def validate(self) -> None:
         """Falla temprano si falta algo crítico, en vez de a media petición."""
         faltantes = []
@@ -689,6 +826,7 @@ class Settings:
         principal = self.GERENCIA_PRINCIPAL_EMAIL
         if principal and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", principal):
             raise RuntimeError("GERENCIA_PRINCIPAL_EMAIL no es un correo válido")
+        self._validar_tiktok()
 
         # El SMTP no se exige: sin él la app arranca igual y los códigos van
         # al log, que es lo cómodo en local. Pero avisa fuerte, porque en un

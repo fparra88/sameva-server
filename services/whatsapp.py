@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -57,15 +58,79 @@ class ProveedorWhatsAppError(Exception):
         super().__init__(mensaje)
 
 
+# Códigos de error de la Cloud API de Meta -> texto para quien usa el portal.
+# Nunca se muestra el cuerpo crudo del proveedor.
+_MENSAJES_META: dict[int, str] = {
+    0: "WhatsApp rechazó la sesión del negocio. Reconecta el número en Canales.",
+    3: "El número de WhatsApp no tiene permiso para enviar. Revisa la conexión en Canales.",
+    10: "El número de WhatsApp no tiene permiso para enviar. Revisa la conexión en Canales.",
+    100: "WhatsApp no aceptó el mensaje (datos no válidos). Revisa el contenido y el número del cliente.",
+    190: "La conexión con WhatsApp expiró. Reconecta el número en Canales.",
+    368: "Meta bloqueó temporalmente el envío de mensajes de este número.",
+    130429: "Se alcanzó el límite de envío de WhatsApp. Espera un momento y reintenta.",
+    130472: "El cliente forma parte de un experimento de Meta y no puede recibir este mensaje.",
+    131000: "WhatsApp no pudo entregar el mensaje por un error temporal de Meta. Reintenta en unos minutos.",
+    131005: "El número de WhatsApp no tiene permiso para enviar este mensaje. Revisa la conexión en Canales.",
+    131008: "Al mensaje le falta un dato obligatorio.",
+    131009: "El mensaje tiene un valor no válido para WhatsApp.",
+    131016: "WhatsApp está saturado. Reintenta en unos minutos.",
+    131021: "No se puede enviar un mensaje al mismo número de WhatsApp del negocio.",
+    131026: "No se pudo entregar: el cliente no tiene WhatsApp, no aceptó los términos o usa una versión antigua.",
+    131031: "La cuenta de WhatsApp Business está bloqueada o restringida por Meta.",
+    131042: "Problema de pago en la cuenta de WhatsApp Business. Revisa el método de pago en Meta.",
+    131045: "El número de WhatsApp no está registrado correctamente. Reconéctalo en Canales.",
+    131047: "Pasaron más de 24 h desde el último mensaje del cliente. Envía una plantilla aprobada.",
+    131048: "Meta limitó los mensajes de este número por detectar spam.",
+    131049: "Meta no entregó el mensaje para proteger la experiencia del cliente. Reintenta más tarde.",
+    131051: "WhatsApp no admite este tipo de archivo o mensaje.",
+    131052: "WhatsApp no pudo descargar el archivo del cliente.",
+    131053: "WhatsApp no pudo subir el archivo. Revisa formato y tamaño.",
+    131056: "Demasiados mensajes seguidos al mismo cliente. Espera un momento y reintenta.",
+    132000: "La plantilla necesita otra cantidad de variables.",
+    132001: "La plantilla no existe o no está aprobada en ese idioma.",
+    132007: "El texto de la plantilla incumple las políticas de WhatsApp.",
+    132012: "Los valores de la plantilla no tienen el formato esperado.",
+    132015: "La plantilla está pausada por baja calidad.",
+    132016: "La plantilla está deshabilitada por baja calidad.",
+    133010: "El número de WhatsApp no está registrado. Reconéctalo en Canales.",
+}
+
+
+def codigo_meta(cuerpo: str | None) -> int | None:
+    """Extrae el código de error de Meta del cuerpo de NeuroAPI o de la Graph API."""
+    if not cuerpo:
+        return None
+    try:
+        data = json.loads(cuerpo)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    candidatos: list[Any] = [data.get("meta_code")]
+    for nodo in (data.get("error"), (data.get("details") or {}).get("error") if isinstance(data.get("details"), dict) else None):
+        if isinstance(nodo, dict):
+            candidatos.append(nodo.get("code"))
+    for c in candidatos:
+        try:
+            if c is not None:
+                return int(c)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
 def a_http(e: ProveedorWhatsAppError) -> HTTPException:
     """Traduce un error de proveedor a una respuesta HTTP con sentido."""
-    if e.status_code in (401, 403):
-        codigo = status.HTTP_502_BAD_GATEWAY  # credencial nuestra, no del cliente
-    elif e.status_code == 429:
+    if e.status_code == 429:
         codigo = status.HTTP_429_TOO_MANY_REQUESTS
     else:
+        # 401/403 son credencial nuestra, no del cliente; el resto, fallo del proveedor.
         codigo = status.HTTP_502_BAD_GATEWAY
-    return HTTPException(status_code=codigo, detail=e.mensaje)
+    cod_meta = codigo_meta(e.cuerpo)
+    detalle = _MENSAJES_META.get(cod_meta) if cod_meta is not None else None
+    if detalle is None and cod_meta is not None:
+        detalle = f"WhatsApp no pudo enviar el mensaje (código {cod_meta}). Reintenta o contacta a soporte."
+    return HTTPException(status_code=codigo, detail=detalle or e.mensaje)
 
 
 def cuerpo_media(

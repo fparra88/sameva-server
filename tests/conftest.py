@@ -272,3 +272,176 @@ def _sin_principal_de_gerencia(monkeypatch):
     from config import settings
 
     monkeypatch.setattr(settings, "GERENCIA_PRINCIPAL_EMAIL", "")
+
+
+# ============================================================
+# TikTok (spec 002)
+# ============================================================
+@pytest.fixture
+def ahora_fijo():
+    """Reloj fijo (UTC) para los tests de reglas y de salud del canal TikTok."""
+    from datetime import datetime, timezone
+
+    return datetime(2026, 12, 15, 12, 0, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def tiktok_habilitado(monkeypatch):
+    """
+    Enciende el canal TikTok SOLO dentro del test (nunca en el entorno real) con
+    claves de mentira y un selector de cuenta de prueba. No es autouse.
+    """
+    from config import settings
+
+    monkeypatch.setattr(settings, "NEUROAPI_TIKTOK_KEY", "clave-de-prueba-no-real")
+    monkeypatch.setattr(settings, "NEUROAPI_TIKTOK_WEBHOOK_SECRET", "secreto-de-prueba-no-real")
+    monkeypatch.setattr(settings, "TIKTOK_CANAL_HABILITADO", True)
+    monkeypatch.setattr(settings, "TIKTOK_SELECTOR_CUENTA", "cabecera:x-tiktok-account")
+    monkeypatch.setattr(settings, "TIKTOK_UNA_CUENTA_POR_CLAVE", False)
+    monkeypatch.setattr(settings, "AGENTE_EN_CODIGO", True)
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "x")
+    return settings
+
+
+@pytest.fixture
+def cliente_tiktok(monkeypatch):
+    """Instala un `ClienteTikTokFalso` como `tiktok_cliente.obtener_cliente()`."""
+    from services import tiktok_cliente
+    from tests.doubles_tiktok import ClienteTikTokFalso
+
+    falso = ClienteTikTokFalso()
+    monkeypatch.setattr(tiktok_cliente, "obtener_cliente", lambda: falso)
+    return falso
+
+
+@pytest.fixture
+def entrega_firmada():
+    """
+    `entrega_firmada(cuenta, **campos) -> (cuerpo_bytes, cabeceras)`. `cuenta` es el
+    `account_id` (o un mapeo con `account_id`); firma con el secreto vigente de
+    `settings` salvo que se pase `secreto=`.
+    """
+    from config import settings
+    from tests.doubles_tiktok import construir_entrega_firmada
+
+    def _construir(cuenta, **campos):
+        account_id = cuenta["account_id"] if hasattr(cuenta, "keys") else cuenta
+        secreto = campos.pop("secreto", settings.NEUROAPI_TIKTOK_WEBHOOK_SECRET)
+        return construir_entrega_firmada(account_id, secreto=secreto, **campos)
+
+    return _construir
+
+
+# ------------------------------------------------------------
+# TikTok: negocios con la familia `tiktok` (spec 002, T3)
+# ------------------------------------------------------------
+async def _equipar_negocio_tiktok(tenant_id, usuario_id, token):
+    """
+    Plan propio (inactivo, precio alto: no cambia «el plan más bajo activo» de
+    los demás tests) con la familia `tiktok`, suscripción activa del negocio y
+    utilidades para el test: cuentas, usuarios de otros roles y quitar/poner la
+    familia. Devuelve el diccionario del negocio; `_desmontar_negocio_tiktok`
+    borra solo lo que se creó aquí.
+    """
+    plan = f"tiktok-test-{uuid4().hex[:10]}"
+    await execute(
+        "INSERT INTO planes (nombre, precio_monthly, activo) VALUES ($1, 9999, false)", plan
+    )
+    await execute("INSERT INTO plan_herramientas (plan_nombre, familia) VALUES ($1, 'tiktok')", plan)
+    await execute(
+        """
+        INSERT INTO tenant_subscriptions (tenant_id, plan, estado, precio_monthly, origen)
+        VALUES ($1, $2, 'activa', 10, 'pago')
+        """,
+        tenant_id,
+        plan,
+    )
+
+    async def crear_cuenta(account_id=None, estado="activa", agente_activo=False, nombre="Cuenta de prueba"):
+        from datetime import datetime, timezone
+
+        account_id = account_id or f"acc-{uuid4().hex[:12]}"
+        fila = await fetch_one(
+            """
+            INSERT INTO tiktok_cuentas (tenant_id, account_id, nombre_visible, estado,
+                                        agente_activo, vinculada_en)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING id, tenant_id, account_id, estado
+            """,
+            tenant_id, account_id, nombre, estado, agente_activo, datetime.now(timezone.utc),
+        )
+        return dict(fila)
+
+    async def cabeceras_de(rol):
+        uid = uuid4()
+        await execute(
+            """
+            INSERT INTO portal_users (id, tenant_id, email, password_hash, role, is_active)
+            VALUES ($1, $2, $3, $4, $5, true)
+            """,
+            uid, tenant_id, f"{rol}-{uid}@ejemplo.com", hash_password("x" * 12), rol,
+        )
+        return {"Authorization": f"Bearer {crear_access_token(uid, tenant_id, rol)}"}, uid
+
+    async def quitar_familia():
+        await execute(
+            "DELETE FROM plan_herramientas WHERE plan_nombre = $1 AND familia = 'tiktok'", plan
+        )
+
+    async def dar_familia():
+        await execute(
+            "INSERT INTO plan_herramientas (plan_nombre, familia) VALUES ($1, 'tiktok') "
+            "ON CONFLICT DO NOTHING",
+            plan,
+        )
+
+    return {
+        "tenant_id": tenant_id,
+        "usuario_id": usuario_id,
+        "token": token,
+        "headers": {"Authorization": f"Bearer {token}"},
+        "plan": plan,
+        "crear_cuenta": crear_cuenta,
+        "cabeceras_de": cabeceras_de,
+        "quitar_familia": quitar_familia,
+        "dar_familia": dar_familia,
+    }
+
+
+async def _desmontar_negocio_tiktok(negocio):
+    await execute("DELETE FROM tenants WHERE id = $1", negocio["tenant_id"])
+    await execute("DELETE FROM tenant_subscriptions WHERE plan = $1", negocio["plan"])
+    await execute("DELETE FROM plan_herramientas WHERE plan_nombre = $1", negocio["plan"])
+    await execute("DELETE FROM planes WHERE nombre = $1", negocio["plan"])
+
+
+@pytest.fixture
+async def negocio_tiktok(tenant_y_usuario):
+    """El negocio de `tenant_y_usuario` con un plan que incluye la familia `tiktok`."""
+    negocio = await _equipar_negocio_tiktok(
+        tenant_y_usuario["tenant_id"], tenant_y_usuario["usuario_id"], tenant_y_usuario["token"]
+    )
+    yield negocio
+    # El tenant lo borra `tenant_y_usuario`; aquí solo el plan y la suscripción.
+    await execute("DELETE FROM tenant_subscriptions WHERE plan = $1", negocio["plan"])
+    await execute("DELETE FROM plan_herramientas WHERE plan_nombre = $1", negocio["plan"])
+    await execute("DELETE FROM planes WHERE nombre = $1", negocio["plan"])
+
+
+@pytest.fixture
+async def segundo_negocio_tiktok(db):
+    """Otro negocio (tenant + owner + plan con `tiktok`), para aislamiento y NF17."""
+    tenant_id, usuario_id = uuid4(), uuid4()
+    await execute("INSERT INTO tenants (id, name) VALUES ($1, 'Segundo negocio')", tenant_id)
+    await execute(
+        """
+        INSERT INTO portal_users (id, tenant_id, email, password_hash, role, is_active)
+        VALUES ($1, $2, $3, $4, 'owner', true)
+        """,
+        usuario_id, tenant_id, f"segundo-{usuario_id}@ejemplo.com", hash_password("x" * 12),
+    )
+    negocio = await _equipar_negocio_tiktok(
+        tenant_id, usuario_id, crear_access_token(usuario_id, tenant_id, "owner")
+    )
+    yield negocio
+    await _desmontar_negocio_tiktok(negocio)

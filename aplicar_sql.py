@@ -90,6 +90,18 @@ TABLAS = [
     ("tenant_archivos", "portal"),
     # sql/84: categorías de correo que cada usuario apagó.
     ("portal_user_preferencias_correo", "portal"),
+    # Canal TikTok (sql/85, spec 002).
+    ("tiktok_cuentas", "portal"),
+    ("tiktok_sesiones", "portal"),
+    ("tiktok_videos", "portal"),
+    ("tiktok_comentarios", "portal"),
+    ("tiktok_respuestas", "portal"),
+    ("tiktok_decisiones", "portal"),
+    ("tiktok_entregas", "portal"),
+    ("tiktok_agente_cambios", "portal"),
+    ("tiktok_borrados", "portal"),
+    ("tiktok_401_eventos", "portal"),
+    ("tiktok_plataforma_estado", "portal"),
 ]
 
 FUNCIONES = [

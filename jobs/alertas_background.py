@@ -39,6 +39,14 @@ from jobs.reservas_background import JOB_ID as JOB_ID_RESERVAS
 from jobs.reservas_background import job_reservas_vencidas
 from jobs.tareas_background import JOB_ID as JOB_ID_TAREAS
 from jobs.tareas_background import job_tareas_vencidas
+from jobs.tiktok_background import (
+    JOB_ID_BARRIDO as JOB_ID_TIKTOK_BARRIDO,
+    JOB_ID_RETENCION as JOB_ID_TIKTOK_RETENCION,
+    RETENCION_HORA_UTC as TIKTOK_RETENCION_HORA_UTC,
+    RETENCION_MINUTO_UTC as TIKTOK_RETENCION_MINUTO_UTC,
+    job_barrido as job_tiktok_barrido,
+    job_retencion as job_tiktok_retencion,
+)
 from realtime import broadcast_alerta
 from services.correo import ErrorEnvioCorreo, enviar_resumen_alertas
 from services.pipeline_estados import ESTADOS_CERRADOS
@@ -328,6 +336,27 @@ def iniciar_scheduler() -> AsyncIOScheduler:
         max_instances=1,
         coalesce=True,
     )
+    # Canal TikTok (spec 002, jobs/tiktok_background.py). La retención corre siempre; el
+    # barrido del agente solo con el canal habilitado (RF-31 CA4): apagado, las decisiones
+    # en vuelo quedan paradas. Cambiar TIKTOK_CANAL_HABILITADO exige reiniciar el proceso.
+    scheduler.add_job(
+        job_tiktok_retencion,
+        CronTrigger(hour=TIKTOK_RETENCION_HORA_UTC, minute=TIKTOK_RETENCION_MINUTO_UTC, timezone="UTC"),
+        id=JOB_ID_TIKTOK_RETENCION,
+        name="Retención de datos de TikTok",
+        max_instances=1,
+        coalesce=True,
+    )
+    if settings.TIKTOK_CANAL_HABILITADO is True:
+        scheduler.add_job(
+            job_tiktok_barrido,
+            "interval",
+            seconds=settings.TIKTOK_BARRIDO_SEGUNDOS,
+            id=JOB_ID_TIKTOK_BARRIDO,
+            name="Barrido del agente de comentarios de TikTok",
+            max_instances=1,
+            coalesce=True,
+        )
     scheduler.start()
     log.info(
         "Scheduler de alertas iniciado: sin_actividad cada %sh (umbral %s días), "
