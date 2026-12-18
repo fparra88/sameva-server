@@ -346,7 +346,8 @@ async def test_alertas_tipo_check_en_bd_coincide_con_tipoalerta(db) -> None:
     )
     en_bd = set(re.findall(r"'([a-z_]+)'", definicion))
     assert en_bd == set(TIPOS_SQL_80) | {"tiktok_cuenta_atencion"}
-    assert en_bd == {t.value for t in TipoAlerta}
+    # sql/85 es la última lista que este test reaplica; los tipos de migraciones posteriores (87) se descuentan.
+    assert en_bd == {t.value for t in TipoAlerta} - {"formularios_cupo"}
 
 
 # ------------------------------------------------------------

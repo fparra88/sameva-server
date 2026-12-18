@@ -102,6 +102,12 @@ TABLAS = [
     ("tiktok_borrados", "portal"),
     ("tiktok_401_eventos", "portal"),
     ("tiktok_plataforma_estado", "portal"),
+    ("formularios", "portal"),
+    ("formulario_envios", "portal"),
+    ("formulario_respuestas", "portal"),
+    ("formulario_cupo_uso", "portal"),
+    ("formulario_optin_declaraciones", "portal"),
+    ("formulario_bajas", "portal"),
 ]
 
 FUNCIONES = [

@@ -40,6 +40,7 @@ from config import settings
 from services import (
     ecos_coexistencia,
     entrada_mensajes,
+    formularios_envio,
     neuroapi_connect,
     plantillas_tenant,
     plantillas_whatsapp,
@@ -185,6 +186,10 @@ async def _reenviar_mensaje(cuerpo_crudo: bytes, evento: dict[str, Any], tipo_ev
     # Respuesta de un cliente a un aviso de cita en la cuenta global (spec 004,
     # D13): se contesta con el texto fijo y no llega al agente del tenant.
     # Bandera apagada o cualquier otro mensaje: sigue el flujo de siempre.
+    # Baja de quien recibió un formulario por la línea global (sql/87): se registra y no llega al agente.
+    if await formularios_envio.procesar_baja_entrante(evento, phone_number_id):
+        return
+
     if await respuesta_cuenta_global.desviar_si_es_respuesta(evento, phone_number_id):
         return
 

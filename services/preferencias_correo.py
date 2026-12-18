@@ -111,6 +111,7 @@ _TIPOS_POR_CATEGORIA: dict[str, tuple[str, ...]] = {
         "db_externa_error",
         "limite_llamadas_ia",
         "tiktok_cuenta_atencion",
+        "formularios_cupo",
     ),
 }
 

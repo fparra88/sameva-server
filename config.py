@@ -256,6 +256,19 @@ class Settings:
     TIKTOK_401_VENTANA_MINUTOS: int = int(os.getenv("TIKTOK_401_VENTANA_MINUTOS", "10"))  # C25
     TIKTOK_401_NEGOCIOS_PARA_PLATAFORMA: int = int(os.getenv("TIKTOK_401_NEGOCIOS_PARA_PLATAFORMA", "2"))  # C26
 
+    # ---- Formularios del negocio (services/formularios*.py, sql/87) ----
+    # Quién tiene el servicio y cuántos mensajes de WhatsApp al mes se le otorgan
+    # desde la línea de la cuenta global: "<uuid>:<cupo>,<uuid>:<cupo>". Vacío =
+    # nadie lo tiene. Un tenant fuera de la lista: gestión 403, formulario público 404.
+    FORMS_TENANTS: str = os.getenv("FORMS_TENANTS", "").strip()
+    # Plantilla aprobada (es_MX) de la cuenta global con 3 variables: {{1}} negocio,
+    # {{2}} título del formulario, {{3}} enlace. Interruptor maestro del ENVÍO
+    # (crear formularios y recibir respuestas no depende de él); nace apagado.
+    FORMS_PLANTILLA_GLOBAL: str = os.getenv("FORMS_PLANTILLA_GLOBAL", "").strip()
+    FORMS_ENVIO_ACTIVO: bool = os.getenv("FORMS_ENVIO_ACTIVO", "false").strip().lower() in ("1", "true", "yes", "on")
+    FORMS_LIMITE_DESTINATARIOS_ENVIO: int = int(os.getenv("FORMS_LIMITE_DESTINATARIOS_ENVIO", "200"))
+    FORMS_LIMITE_ENVIOS_DIA: int = int(os.getenv("FORMS_LIMITE_ENVIOS_DIA", "500"))
+
     # ---- Agente multimedia (services/agente/multimedia.py, medios.py) ----
     # Se enciende por plan (familia opcional `multimedia`, sql/77); estos son
     # los topes por turno. Una imagen va en base64 (+33 %) y la API admite 5 MB
@@ -827,6 +840,9 @@ class Settings:
         if principal and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", principal):
             raise RuntimeError("GERENCIA_PRINCIPAL_EMAIL no es un correo válido")
         self._validar_tiktok()
+        from services.formularios_reglas import parsear_tenants_formularios
+
+        parsear_tenants_formularios(self.FORMS_TENANTS)  # lanza ValueError si está mal
 
         # El SMTP no se exige: sin él la app arranca igual y los códigos van
         # al log, que es lo cómodo en local. Pero avisa fuerte, porque en un

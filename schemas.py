@@ -1650,6 +1650,8 @@ class TipoAlerta(str, Enum):
     # Avisos de bases externas (sql/75, nunca estuvo en el enum) y spec 002: canal TikTok (sql/85).
     db_externa_error = "db_externa_error"
     tiktok_cuenta_atencion = "tiktok_cuenta_atencion"
+    # Formularios del negocio (sql/87): cupo mensual de envíos al 80 % y 100 %.
+    formularios_cupo = "formularios_cupo"
 
 class AlertaOut(BaseModel):
     id: UUID

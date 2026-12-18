@@ -52,6 +52,8 @@ from routers import (
     gerencia_planes,
     gerencia_incidencias,
     herramientas,
+    formularios,
+    formularios_publico,
     incidencias,
     media,
     onboarding,
@@ -141,6 +143,9 @@ app.include_router(herramientas.router, prefix="/api")
 app.include_router(tiktok.router, prefix="/api")
 # Webhook propio de TikTok: sin JWT, autenticado por la firma HMAC de NeuroAPI.
 app.include_router(tiktok_webhook.router, prefix="/api")
+# Formularios del negocio (sql/87): gestión con JWT y vista/respuesta públicas por slug+token.
+app.include_router(formularios.router, prefix="/api")
+app.include_router(formularios_publico.router, prefix="/api")
 
 # Módulo de gestión de vendedores (embudo de chat). Son cuatro routers y no
 # uno porque las rutas cuelgan de cuatro raíces distintas.
