@@ -71,7 +71,7 @@ def e(monkeypatch):
         return numeros_whatsapp.ResultadoEntrada(numero={"id": uuid4()}, motivo=None)
 
     async def cfg(_):
-        return {"agent_name": "A", "system_prompt": "P", "model": "claude-haiku-4-5-20251001",
+        return {"agent_name": "A", "system_prompt": "P", "model": "claude-haiku-5-5",
                 "temperature": None, "history_window": 30}
 
     async def _rafaga(ctx):
@@ -245,7 +245,7 @@ def loop(monkeypatch, e):
         raise AssertionError("no debe invocarse al modelo")
 
     async def cfg(_):
-        return {"agent_name": "A", "system_prompt": "P", "model": "claude-sonnet-5",
+        return {"agent_name": "A", "system_prompt": "P", "model": "claude-sonnet-5-5",
                 "temperature": None, "history_window": 30}
 
     async def catalogo(*a, **k):

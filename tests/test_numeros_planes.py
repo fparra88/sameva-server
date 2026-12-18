@@ -19,7 +19,7 @@ from services.acceso_plan import cupo_numeros
 from services.limites_agente import MODELOS_AGENTE, limites_de_tenant
 from session import execute, fetch_one
 
-HAIKU, SONNET, OPUS = "claude-haiku-4-5-20251001", "claude-sonnet-5", "claude-opus-5"
+HAIKU, SONNET, OPUS = "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"
 assert {HAIKU, SONNET, OPUS} <= set(MODELOS_AGENTE)
 
 

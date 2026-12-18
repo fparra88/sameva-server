@@ -25,7 +25,7 @@ from services.limites_agente import (
 )
 from session import execute, fetch_one
 
-HAIKU, SONNET, OPUS = "claude-haiku-4-5-20251001", "claude-sonnet-5", "claude-opus-5"
+HAIKU, SONNET, OPUS = "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"
 assert {HAIKU, SONNET, OPUS} <= set(MODELOS_AGENTE)
 PROMPT = "Eres un asistente de pruebas del negocio."
 
@@ -386,7 +386,12 @@ async def nombre_plan(db):
 async def test_el_panel_lee_el_catalogo_de_modelos(http_client, gerente, headers_autenticado):
     r = await http_client.get("/api/gerencia/planes/modelos-agente", headers=gerente["headers"])
     assert r.status_code == 200
-    assert r.json() == {"modelos": list(MODELOS_AGENTE), "historial_min": 5, "historial_max": 200}
+    assert r.json() == {
+        "modelos": list(MODELOS_AGENTE),
+        "nombres": {"claude-haiku-5-5": "Dex", "claude-sonnet-5-5": "Dex Plus", "claude-opus-5-5": "Dex Pro"},
+        "historial_min": 5,
+        "historial_max": 200,
+    }
 
     # Un owner de negocio no entra (mismo candado que el resto de /gerencia/planes).
     r = await http_client.get("/api/gerencia/planes/modelos-agente", headers=headers_autenticado)
@@ -511,3 +516,11 @@ async def test_bajar_los_topes_recorta_a_los_negocios_y_lo_audita(
         gerente["email"],
     )
     assert asiento["detalle"]["negocios_recortados"] == 1
+
+
+def test_normalizar_modelo_descarta_lo_que_ya_no_esta_en_el_catalogo():
+    from services.limites_agente import normalizar_modelo
+
+    assert normalizar_modelo("claude-opus-5-5") == "claude-opus-5-5"
+    for retirado in (None, "", "claude-sonnet-5", "claude-haiku-4-5-20251001", "gpt-9"):
+        assert normalizar_modelo(retirado) == "claude-sonnet-5-5"

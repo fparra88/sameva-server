@@ -38,17 +38,28 @@ from session import fetch_one
 # acá. Un modelo nuevo se suma aquí y en services/agente/modelo.py, que decide
 # qué parámetros admite (no todas las generaciones aceptan los mismos).
 #
-# Los de la generación 5.5 van delante de su predecesor en cada familia
-# (cuestan igual o menos), pero ningún plan los trae: entran cuando gerencia
-# los marca en /gerencia/planes. Los planes sin lista (enterprise) los ven ya.
+# Solo la generación 5.5, y de cara al cliente con otro nombre (nunca se
+# muestra el id real del proveedor). Cualquier otro modelo ya no se ofrece ni
+# se llama: `normalizar_modelo` lo lleva al por defecto.
 MODELOS_AGENTE: tuple[str, ...] = (
     "claude-haiku-5-5",
-    "claude-haiku-4-5-20251001",
     "claude-sonnet-5-5",
-    "claude-sonnet-5",
     "claude-opus-5-5",
-    "claude-opus-5",
 )
+
+NOMBRES_MODELO: dict[str, str] = {
+    "claude-haiku-5-5": "Dex",
+    "claude-sonnet-5-5": "Dex Plus",
+    "claude-opus-5-5": "Dex Pro",
+}
+
+# Al que cae un negocio sin modelo (o con uno retirado).
+MODELO_POR_DEFECTO_AGENTE = "claude-sonnet-5-5"
+
+
+def normalizar_modelo(modelo: str | None) -> str:
+    """El modelo que de verdad se llama: el guardado si está en el catálogo, si no el por defecto."""
+    return modelo if modelo in MODELOS_AGENTE else MODELO_POR_DEFECTO_AGENTE
 
 HISTORIAL_MIN = 5
 HISTORIAL_MAX = 200

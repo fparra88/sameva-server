@@ -1101,9 +1101,9 @@ async def test_A28_paridad_del_plan_mas_bajo_con_empates_db(bd) -> None:
 # ------------------------------------------------------------
 # Recorte automático (RF-10; A26, A27, A28)
 # ------------------------------------------------------------
-HAIKU = "claude-haiku-4-5-20251001"
-SONNET = "claude-sonnet-5"
-OPUS = "claude-opus-5"
+HAIKU = "claude-haiku-5-5"
+SONNET = "claude-sonnet-5-5"
+OPUS = "claude-opus-5-5"
 
 
 async def _config_social(c, tenant: UUID, modelo: str | None, historial: int) -> None:

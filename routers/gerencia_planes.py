@@ -41,6 +41,7 @@ from services.limites_agente import (
     HISTORIAL_MAX,
     HISTORIAL_MIN,
     MODELOS_AGENTE,
+    NOMBRES_MODELO,
     contar_fuera_de_limite,
 )
 from session import fetch_all, transaccion
@@ -155,6 +156,7 @@ async def modelos_agente():
     """
     return {
         "modelos": list(MODELOS_AGENTE),
+        "nombres": NOMBRES_MODELO,
         "historial_min": HISTORIAL_MIN,
         "historial_max": HISTORIAL_MAX,
     }

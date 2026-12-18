@@ -26,6 +26,7 @@ import anthropic
 
 from config import settings
 from services.agente import costos, modelo as modelo_mod, prompt
+from services.limites_agente import normalizar_modelo
 from services.agente.loop_agente import Consumo
 
 log = logging.getLogger(__name__)
@@ -129,7 +130,7 @@ async def generar(
 
     config = await prompt.config_social(tenant_id)
     prompt_negocio = (config.get("system_prompt") or "").strip() or PROMPT_NEGOCIO_POR_DEFECTO
-    nombre_modelo = config.get("model") or "claude-sonnet-5"
+    nombre_modelo = normalizar_modelo(config.get("model"))
     system = (
         reglas_comentarios_publicos(settings.TIKTOK_RESPUESTA_MAX_CARACTERES)
         + "\n\n# EL NEGOCIO\n"

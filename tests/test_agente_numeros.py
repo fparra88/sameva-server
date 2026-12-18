@@ -154,7 +154,7 @@ async def _crear_numero(
     estado="activo",
     agent_name="Agente Uno",
     system_prompt="Prompt del número uno.",
-    model="claude-sonnet-5",
+    model="claude-sonnet-5-5",
     agente_activo=True,
     es_principal=False,
     es_linea_avisos=False,
@@ -387,12 +387,12 @@ async def test_ingreso_dos_numeros_config_distinta(
         n1 = await _crear_numero(
             conn, tenant_y_usuario["tenant_id"], "PNID-UNO",
             agent_name="Agente Uno", system_prompt="Eres el agente uno.",
-            model="claude-haiku-4-5-20251001",
+            model="claude-haiku-5-5",
         )
         n2 = await _crear_numero(
             conn, tenant_y_usuario["tenant_id"], "PNID-DOS",
             agent_name="Agente Dos", system_prompt="Eres el agente dos.",
-            model="claude-opus-5",
+            model="claude-opus-5-5",
         )
 
     # Número uno.
@@ -403,7 +403,7 @@ async def test_ingreso_dos_numeros_config_distinta(
     assert ctx1.agente_canal_id == n1["id"]
     assert ctx1.config["agent_name"] == "Agente Uno"
     assert ctx1.config["system_prompt"] == "Eres el agente uno."
-    assert ctx1.config["model"] == "claude-haiku-4-5-20251001"
+    assert ctx1.config["model"] == "claude-haiku-5-5"
 
     # Número dos: conversación distinta, config distinta.
     await _normalizar_falso(monkeypatch, _mensaje_whatsapp("PNID-DOS"))
@@ -413,7 +413,7 @@ async def test_ingreso_dos_numeros_config_distinta(
     assert ctx2.agente_canal_id == n2["id"]
     assert ctx2.config["agent_name"] == "Agente Dos"
     assert ctx2.config["system_prompt"] == "Eres el agente dos."
-    assert ctx2.config["model"] == "claude-opus-5"
+    assert ctx2.config["model"] == "claude-opus-5-5"
     assert ctx1.conversation_id != ctx2.conversation_id
 
 

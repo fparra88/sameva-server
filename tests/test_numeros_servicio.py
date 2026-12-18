@@ -1307,18 +1307,18 @@ async def test_A20_CL10_un_activo_que_pasa_a_incompleto_avisa_a_owner_y_superadm
 @requiere_bd
 async def test_A27_A72_el_modelo_y_el_historial_se_validan_contra_el_plan_y_un_modelo_nulo_siempre_cabe(bds) -> None:
     c = bds
-    t = await _negocio(c, modelos=["claude-haiku-4-5-20251001"], historial=20)
+    t = await _negocio(c, modelos=["claude-haiku-5-5"], historial=20)
     n = await _numero(c, t)
     await _http(
-        numeros_whatsapp.editar_configuracion(c, t, n, {"model": "claude-opus-5"}, AUT), 402, "modelo_no_incluido_en_plan"
+        numeros_whatsapp.editar_configuracion(c, t, n, {"model": "claude-opus-5-5"}, AUT), 402, "modelo_no_incluido_en_plan"
     )
     await _http(
         numeros_whatsapp.editar_configuracion(c, t, n, {"history_window": 21}, AUT), 402, "historial_excede_plan"
     )
     r = await numeros_whatsapp.editar_configuracion(c, t, n, {"model": None, "history_window": 20}, AUT)
     assert r["model"] is None and r["history_window"] == 20
-    r = await numeros_whatsapp.editar_configuracion(c, t, n, {"model": "claude-haiku-4-5-20251001"}, AUT)
-    assert r["model"] == "claude-haiku-4-5-20251001"
+    r = await numeros_whatsapp.editar_configuracion(c, t, n, {"model": "claude-haiku-5-5"}, AUT)
+    assert r["model"] == "claude-haiku-5-5"
 
 
 # ------------------------------------------------------------

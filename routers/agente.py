@@ -13,6 +13,8 @@ from deps import (
 )
 from services.limites_agente import (
     MODELOS_AGENTE,
+    MODELO_POR_DEFECTO_AGENTE,
+    NOMBRES_MODELO,
     LimitesAgente,
     exigir_dentro_del_plan,
     limites_de_tenant,
@@ -47,7 +49,7 @@ router = APIRouter(
 MODELOS_PERMITIDOS = set(MODELOS_AGENTE)
 
 # Mismo valor que usa el agente cuando la config no trae modelo (prompt.config_*).
-MODELO_POR_DEFECTO = "claude-sonnet-5"
+MODELO_POR_DEFECTO = MODELO_POR_DEFECTO_AGENTE
 
 
 def _limites_out(limites: LimitesAgente) -> LimitesAgenteOut:
@@ -135,7 +137,10 @@ async def actualizar(
 async def modelos():
     # Catálogo completo; lo que cada plan deja elegir viene en `limites_plan`
     # de GET /api/agente.
-    return {"modelos": sorted(MODELOS_PERMITIDOS)}
+    return {
+        "modelos": [m for m in MODELOS_AGENTE],
+        "nombres": NOMBRES_MODELO,
+    }
 
 
 # ============================================================

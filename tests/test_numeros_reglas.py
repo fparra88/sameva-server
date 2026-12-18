@@ -37,9 +37,9 @@ AHORA = datetime(2026, 10, 16, 12, 0, tzinfo=timezone.utc)
 FUTURO = AHORA + timedelta(days=10)
 PASADO = AHORA - timedelta(days=1)
 
-HAIKU = "claude-haiku-4-5-20251001"
-SONNET = "claude-sonnet-5"
-OPUS = "claude-opus-5"
+HAIKU = "claude-haiku-5-5"
+SONNET = "claude-sonnet-5-5"
+OPUS = "claude-opus-5-5"
 TODAS = frozenset(FAMILIAS_HERRAMIENTAS)
 
 

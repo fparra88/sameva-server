@@ -34,6 +34,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from services.agente.modelos import ContextoMensaje
+from services.limites_agente import MODELO_POR_DEFECTO_AGENTE, normalizar_modelo
 from services.agente.multimedia import JOIN_TRANSCRIPCION_SQL, TEXTO_MENSAJE_SQL
 from session import conexion, fetch_all, fetch_one
 from services import herramientas_plan
@@ -98,7 +99,7 @@ async def config_numero(agente_canal_id: UUID) -> dict[str, Any]:
         """
         SELECT agent_name,
                system_prompt,
-               COALESCE(model, 'claude-sonnet-5') AS model,
+               model,
                temperature,
                COALESCE(history_window, $2)       AS history_window
           FROM agentes_canal
@@ -111,11 +112,13 @@ async def config_numero(agente_canal_id: UUID) -> dict[str, Any]:
         return {
             "agent_name": "Asistente",
             "system_prompt": None,
-            "model": "claude-sonnet-5",
+            "model": MODELO_POR_DEFECTO_AGENTE,
             "temperature": None,
             "history_window": HISTORIAL_POR_DEFECTO,
         }
-    return dict(fila)
+    datos = dict(fila)
+    datos["model"] = normalizar_modelo(datos.get("model"))
+    return datos
 
 
 async def config_social(tenant_id: UUID) -> dict[str, Any]:
@@ -127,7 +130,7 @@ async def config_social(tenant_id: UUID) -> dict[str, Any]:
         """
         SELECT agent_name,
                system_prompt,
-               COALESCE(model, 'claude-sonnet-5') AS model,
+               model,
                temperature,
                COALESCE(history_window, $2)       AS history_window
           FROM tenant_agent_config
@@ -140,11 +143,13 @@ async def config_social(tenant_id: UUID) -> dict[str, Any]:
         return {
             "agent_name": "Asistente",
             "system_prompt": None,
-            "model": "claude-sonnet-5",
+            "model": MODELO_POR_DEFECTO_AGENTE,
             "temperature": None,
             "history_window": HISTORIAL_POR_DEFECTO,
         }
-    return dict(fila)
+    datos = dict(fila)
+    datos["model"] = normalizar_modelo(datos.get("model"))
+    return datos
 
 
 async def config_tenant(tenant_id: UUID) -> dict[str, Any]:

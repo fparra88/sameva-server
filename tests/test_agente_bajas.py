@@ -239,10 +239,10 @@ def ingreso_sin_base(monkeypatch, escrito, registradas):
         registradas["bajas"].append((tenant_id, canal, usuario_id, palabra))
 
     async def _config_numero(agente_canal_id):
-        return {"agent_name": "A", "system_prompt": "P", "model": "claude-haiku-4-5-20251001", "temperature": None, "history_window": 30}
+        return {"agent_name": "A", "system_prompt": "P", "model": "claude-haiku-5-5", "temperature": None, "history_window": 30}
 
     async def _config_social(tenant_id):
-        return {"agent_name": "A", "system_prompt": "P", "model": "claude-haiku-4-5-20251001", "temperature": None, "history_window": 30}
+        return {"agent_name": "A", "system_prompt": "P", "model": "claude-haiku-5-5", "temperature": None, "history_window": 30}
 
     monkeypatch.setattr(ingreso, "_resolver_tenant", _resolver_tenant)
     monkeypatch.setattr(ingreso, "_upsert_usuario", _upsert_usuario)

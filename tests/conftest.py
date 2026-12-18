@@ -9,7 +9,14 @@ Maneja:
 """
 
 import asyncio
+import os
 from uuid import uuid4
+
+# El canal TikTok nace apagado: un `.env` local con el canal encendido no debe
+# cambiar los valores por defecto que asumen los tests ni exigir sus claves en
+# `settings.validate()`. Va antes de importar `config` (load_dotenv no pisa lo
+# que ya está en el entorno); los tests que lo necesitan lo encienden con monkeypatch.
+os.environ["TIKTOK_CANAL_HABILITADO"] = "false"
 
 import pytest
 import pytest_asyncio
